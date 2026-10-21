@@ -18,10 +18,6 @@ struct SystemRAMProfile: Equatable, Sendable {
         self.totalBytes = totalBytes
     }
 
-    var totalGB: Double {
-        Double(totalBytes) / 1_073_741_824
-    }
-
     /// RAM held back for macOS and other foreground apps. Floor of 4 GB, otherwise 25%.
     var reservedBytes: UInt64 {
         let percentage = UInt64(Double(totalBytes) * 0.25)

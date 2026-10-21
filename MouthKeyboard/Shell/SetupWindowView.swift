@@ -560,17 +560,6 @@ struct SetupWindowView: View {
         }
     }
 
-    func accessibilityActionTitle(for status: PermissionGrantState) -> String {
-        switch status {
-        case .authorized:
-            return "Accessibility Granted"
-        case .notDetermined:
-            return "Grant Accessibility"
-        case .denied:
-            return "Open Accessibility Settings"
-        }
-    }
-
     func shortRamGuidance(for tier: RewriteModelTier) -> String {
         switch tier {
         case .standard2B:

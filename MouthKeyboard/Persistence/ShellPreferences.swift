@@ -520,10 +520,6 @@ final class ShellPreferences: ObservableObject {
         }
     }
 
-    var shouldPresentSetupOnLaunch: Bool {
-        !hasCompletedInitialSetup
-    }
-
     var shouldPresentOnboardingOnLaunch: Bool {
         completedOnboardingBuildIdentifier != currentBuildIdentifier
     }

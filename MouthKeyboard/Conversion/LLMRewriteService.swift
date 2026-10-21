@@ -741,68 +741,6 @@ actor LocalRewriteService: Rewriting {
         }
     }
 
-    private static func rawStreamFactory(
-        model: RewriteModel,
-        prompt: String,
-        systemPrompt: String,
-        parameters: GenerateParameters,
-        images: [UserInput.Image] = []
-    ) throws -> AsyncThrowingStream<RewriteEvent, Error> {
-        guard let container = model.container else {
-            throw RewriteError.generationFailed
-        }
-
-        let trimmedPrompt = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
-        let session = ChatSession(
-            container,
-            instructions: systemPrompt,
-            generateParameters: parameters,
-            additionalContext: ["enable_thinking": false],
-            tools: []
-        )
-
-        return AsyncThrowingStream { continuation in
-            let task = Task {
-                do {
-                    var stripper = ThinkStripper()
-                    for try await generation in session.streamDetails(
-                        to: trimmedPrompt,
-                        images: images,
-                        videos: []
-                    ) {
-                        switch generation {
-                        case .chunk(let text):
-                            let visible = stripper.process(text)
-                            if !visible.isEmpty {
-                                continuation.yield(.chunk(visible))
-                            }
-                        case .info(let info):
-                            let remaining = stripper.flush()
-                            if !remaining.isEmpty {
-                                continuation.yield(.chunk(remaining))
-                            }
-                            continuation.yield(.completion(info.stopReason))
-                        case .toolCall:
-                            break
-                        }
-                    }
-                    let remaining = stripper.flush()
-                    if !remaining.isEmpty {
-                        continuation.yield(.chunk(remaining))
-                    }
-                    continuation.finish()
-                } catch {
-                    NSLog("MouthKeyboard: raw generation stream failed: \(error.localizedDescription)")
-                    continuation.finish(throwing: error)
-                }
-            }
-
-            continuation.onTermination = { _ in
-                task.cancel()
-            }
-        }
-    }
-
     static func normalizeRewritePromptPrefix(_ promptPrefix: String) -> String {
         let trimmedPromptPrefix = promptPrefix.trimmingCharacters(in: .whitespacesAndNewlines)
         if trimmedPromptPrefix.isEmpty {

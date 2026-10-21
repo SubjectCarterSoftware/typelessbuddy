@@ -160,17 +160,6 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
         readinessStore.snapshot.state != .ready
     }
 
-    private var primaryHoldShortcutText: String {
-        guard preferences.holdShortcutKeyCode >= 0 else {
-            return "Not set"
-        }
-
-        return HoldKeyDisplayFormatter.symbol(
-            keyCode: preferences.holdShortcutKeyCode,
-            modifiers: preferences.holdShortcutModifiers
-        )
-    }
-
     private func rebuildMenu() {
         readinessStore.refresh()
         if !needsSetup {
@@ -376,24 +365,6 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
         return item
     }
 
-    private func passiveShortcutItem(
-        title: String,
-        shortcutText _: String,
-        accessibilityIdentifier _: String,
-        symbolNames: [String] = []
-    ) -> NSMenuItem {
-        let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
-        item.isEnabled = false
-        item.image = menuItemImage(symbolNames: symbolNames, accessibilityDescription: title)
-
-        if let shortcut = primaryHoldMenuShortcut {
-            item.keyEquivalent = shortcut.keyEquivalent
-            item.keyEquivalentModifierMask = shortcut.modifiers
-        }
-
-        return item
-    }
-
     private func menuItemImage(symbolNames: [String], accessibilityDescription: String) -> NSImage? {
         for symbolName in symbolNames {
             guard let image = NSImage(
@@ -528,16 +499,6 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
     @objc
     private func finishRecordingFromMenu() {
         activationStore.finish()
-    }
-
-    @objc
-    private func cancelSessionFromMenu() {
-        activationStore.cancelCurrentSession()
-    }
-
-    @objc
-    private func restartRecordingFromMenu() {
-        activationStore.restartCurrentSession()
     }
 
     @objc

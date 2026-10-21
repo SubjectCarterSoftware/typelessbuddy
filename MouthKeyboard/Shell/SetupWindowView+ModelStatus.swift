@@ -280,46 +280,6 @@ extension SetupWindowView {
     }
 
     @ViewBuilder
-    var assistantModelStatusContent: some View {
-        if !usesLocalAssistantModel {
-            Label(
-                "Cloud assistant mode is enabled, so local assistant model setup is skipped.",
-                systemImage: "checkmark.circle.fill"
-            )
-            .font(.callout.weight(.medium))
-            .foregroundStyle(.green)
-            .padding(16)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color.green.opacity(0.12), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-        } else if case .downloading(let tier, let progress) = modelLoadState.phase,
-                  tier == selectedBuiltInAssistantTier {
-            ModelDownloadStatusRow(
-                title: "Local assistant model",
-                message: "\(tier.displayName) is downloading in the background and will be ready for assistant requests when complete.",
-                progress: progress
-            )
-            .accessibilityIdentifier("setupWindow.setupStatus.rewriteDownload")
-        } else if case .prewarming(let tier) = modelLoadState.phase,
-                  tier == selectedBuiltInAssistantTier {
-            ModelDownloadStatusRow(
-                title: "Local assistant model",
-                message: "\(tier.displayName) is being loaded and cached for first use. This only happens once.",
-                progress: nil
-            )
-            .accessibilityIdentifier("setupWindow.setupStatus.rewritePrewarm")
-        } else if !selectedBuiltInAssistantStatus.isPrepared && !modelLoadState.phase.isTransferInFlight {
-            ModelDownloadStatusRow(
-                title: "Local assistant model",
-                message: selectedBuiltInAssistantStatus.isDownloaded
-                    ? "\(selectedAssistantModelDisplayName) is queued for first-time setup."
-                    : "\(selectedAssistantModelDisplayName) is queued for download.",
-                progress: nil
-            )
-            .accessibilityIdentifier("setupWindow.setupStatus.rewriteQueued")
-        }
-    }
-
-    @ViewBuilder
     var setupModelStatusContent: some View {
         speechModelStatusContent
 

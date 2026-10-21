@@ -48,17 +48,6 @@ enum CloudLLMKeychain {
         return String(data: data, encoding: .utf8)
     }
 
-    static func deleteAPIKey(for provider: CloudLLMProvider) {
-        let service = serviceName(for: provider)
-
-        let query: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: service,
-        ]
-
-        SecItemDelete(query as CFDictionary)
-    }
-
     private static func serviceName(for provider: CloudLLMProvider) -> String {
         "\(servicePrefix).\(provider.rawValue)"
     }

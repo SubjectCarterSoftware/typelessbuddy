@@ -519,9 +519,7 @@ struct AssistantNoteDestinationRow: View {
 
     private enum Metrics {
         static let rowSpacing: CGFloat = 8
-        static let fieldSpacing: CGFloat = 2
         static let fieldHorizontalPadding: CGFloat = 10
-        static let fieldVerticalPadding: CGFloat = 8
         static let fieldMinWidth: CGFloat = 280
         static let fieldIdealWidth: CGFloat = 360
         static let fieldMaxWidth: CGFloat = 420
@@ -727,43 +725,5 @@ struct ModelDownloadStatusRow: View {
         .padding(.horizontal, 14)
         .padding(.vertical, 12)
         .background(Color.accentColor.opacity(0.06), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-    }
-}
-
-struct CompactSetupStatusChip: View {
-    let title: String
-    let status: PermissionGrantState
-    let icon: String
-
-    private var tintColor: Color {
-        switch status {
-        case .authorized:
-            return .green
-        case .notDetermined:
-            return .orange
-        case .denied:
-            return .red
-        }
-    }
-
-    var body: some View {
-        HStack(spacing: 10) {
-            Image(systemName: icon)
-                .foregroundStyle(tintColor)
-                .font(.system(size: 15, weight: .semibold))
-
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title)
-                    .font(.subheadline.weight(.semibold))
-                Text(status.label)
-                    .font(.caption)
-                    .foregroundStyle(tintColor)
-            }
-
-            Spacer(minLength: 0)
-        }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 12)
-        .background(Color.white.opacity(0.04), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
     }
 }

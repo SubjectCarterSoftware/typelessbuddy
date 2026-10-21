@@ -4,30 +4,6 @@ import KeyboardShortcuts
 import SwiftUI
 import UniformTypeIdentifiers
 
-struct OnboardingCard<Content: View>: View {
-    let content: Content
-
-    init(@ViewBuilder content: () -> Content) {
-        self.content = content()
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            content
-        }
-        .padding(20)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(
-            RoundedRectangle(cornerRadius: SettingsLayoutMetrics.cardCornerRadius, style: .continuous)
-                .fill(SetupColorPalette.cardBackground)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: SettingsLayoutMetrics.cardCornerRadius, style: .continuous)
-                .strokeBorder(SetupColorPalette.cardBorder, lineWidth: 1)
-        )
-    }
-}
-
 enum OnboardingBadgeTone {
     case neutral
     case success
@@ -127,29 +103,6 @@ struct OnboardingFeatureCard<Content: View>: View {
                     isHighlighted ? Color.accentColor.opacity(0.28) : Color.white.opacity(0.06),
                     lineWidth: 1
                 )
-        )
-    }
-}
-
-struct OnboardingNoteBanner: View {
-    let text: String
-
-    var body: some View {
-        HStack(alignment: .top, spacing: 10) {
-            Image(systemName: "info.circle.fill")
-                .foregroundStyle(Color.accentColor)
-            Text(text)
-                .font(.callout)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 14)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .strokeBorder(Color.white.opacity(0.05), lineWidth: 1)
         )
     }
 }
