@@ -18,6 +18,8 @@ if ! command -v xcodebuild >/dev/null 2>&1; then
   exit 1
 fi
 
+"${SCRIPT_DIR}/check-project-files.sh"
+
 mkdir -p "${REPO_ROOT}/build"
 
 echo "Building ${APP_NAME}.app (${CONFIGURATION}, ${BUILD_ARCHS})..."

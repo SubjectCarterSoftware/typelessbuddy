@@ -90,6 +90,7 @@
 		A0000001000000000000003C /* LLMRewriteService.swift in Sources */ = {isa = PBXBuildFile; fileRef = A0000002000000000000003C /* LLMRewriteService.swift */; };
 		A0000001000000000000003D /* LLMRewriteServiceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A0000002000000000000003D /* LLMRewriteServiceTests.swift */; };
 		A0000001000000000000003E /* LLMRewriteServiceIntegrationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A0000002000000000000003E /* LLMRewriteServiceIntegrationTests.swift */; };
+		A0000001000000000000013F /* RealModelIntegrationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A0000002000000000000013F /* RealModelIntegrationTests.swift */; };
 		A00000010000000000000049 /* TriggerProfile.swift in Sources */ = {isa = PBXBuildFile; fileRef = A00000020000000000000049 /* TriggerProfile.swift */; };
 		A00000010000000000000100 /* WordReplacement.swift in Sources */ = {isa = PBXBuildFile; fileRef = A00000020000000000000100 /* WordReplacement.swift */; };
 		A00000010000000000000102 /* TextReplacementEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = A00000020000000000000102 /* TextReplacementEngine.swift */; };
@@ -237,6 +238,7 @@
 		A0000002000000000000003C /* LLMRewriteService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LLMRewriteService.swift; sourceTree = "<group>"; };
 		A0000002000000000000003D /* LLMRewriteServiceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LLMRewriteServiceTests.swift; sourceTree = "<group>"; };
 		A0000002000000000000003E /* LLMRewriteServiceIntegrationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LLMRewriteServiceIntegrationTests.swift; sourceTree = "<group>"; };
+		A0000002000000000000013F /* RealModelIntegrationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RealModelIntegrationTests.swift; sourceTree = "<group>"; };
 		A00000020000000000000049 /* TriggerProfile.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TriggerProfile.swift; sourceTree = "<group>"; };
 		A00000020000000000000100 /* WordReplacement.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WordReplacement.swift; sourceTree = "<group>"; };
 		A00000020000000000000102 /* TextReplacementEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TextReplacementEngine.swift; sourceTree = "<group>"; };
@@ -451,6 +453,7 @@
 				A00000020000000000000019 /* HotkeyServiceTests.swift */,
 				A0000002000000000000003D /* LLMRewriteServiceTests.swift */,
 				A0000002000000000000003E /* LLMRewriteServiceIntegrationTests.swift */,
+				A0000002000000000000013F /* RealModelIntegrationTests.swift */,
 				A0000002000000000000000F /* PermissionServiceTests.swift */,
 				A00000020000000000000010 /* ReadinessStateTests.swift */,
 				A00000020000000000000016 /* ShellPreferencesPhase2Tests.swift */,
@@ -806,6 +809,7 @@
 				A00000010000000000000068 /* HoldKeyDisplayFormatterTests.swift in Sources */,
 				A0000001000000000000003D /* LLMRewriteServiceTests.swift in Sources */,
 				A0000001000000000000003E /* LLMRewriteServiceIntegrationTests.swift in Sources */,
+				A0000001000000000000013F /* RealModelIntegrationTests.swift in Sources */,
 				A0000001000000000000000D /* PermissionServiceTests.swift in Sources */,
 				A0000001000000000000000E /* ReadinessStateTests.swift in Sources */,
 				A00000010000000000000012 /* ShellPreferencesPhase2Tests.swift in Sources */,
