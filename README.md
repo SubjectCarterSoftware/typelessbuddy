@@ -1,7 +1,6 @@
 # Mouth Keyboard
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![CI](https://github.com/SubjectCarterSoftware/mouth-keyboard/actions/workflows/ci.yml/badge.svg)](https://github.com/SubjectCarterSoftware/mouth-keyboard/actions/workflows/ci.yml)
 [![Latest release](https://img.shields.io/github/v/release/SubjectCarterSoftware/mouth-keyboard?display_name=tag)](https://github.com/SubjectCarterSoftware/mouth-keyboard/releases/latest)
 [![Platform](https://img.shields.io/badge/macOS-14%2B-black?logo=apple)](#requirements)
 

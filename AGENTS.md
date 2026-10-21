@@ -15,8 +15,7 @@ Whenever you need to run a build, use the repository build script: `scripts/buil
 Use the **`MouthKeyboard`** scheme for normal test runs (Cmd+U or
 `xcodebuild test -scheme MouthKeyboard`). It runs only the unit suite
 (`MouthKeyboardTests`), which is fully dependency-injected and **never triggers
-microphone, accessibility, or automation OS prompts**. This is the default and
-what CI should use.
+microphone, accessibility, or automation OS prompts**. This is the default.
 
 ### Tests that launch the real app (need manual approval)
 
@@ -24,7 +23,7 @@ The UI tests (`PermissionRecoveryFlowTests`, `MenuBarShellSmokeTests`) launch
 the real app. Running them requires approving OS prompts — the XCUITest runner's
 one-time "enable automation mode" prompt, and potentially mic/accessibility.
 
-- **Don't** run them as part of normal/CI test runs.
+- **Don't** run them as part of normal test runs.
 - They are gated behind `RUN_UI_TESTS=1` and skip otherwise, so the default
   scheme can never trigger them by accident.
 - **Run them only when you are at the machine to approve the prompts**, by

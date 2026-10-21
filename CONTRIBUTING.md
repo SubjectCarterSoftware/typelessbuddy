@@ -54,7 +54,7 @@ xcodebuild test -scheme MouthKeyboard
 The default scheme runs `MouthKeyboardTests` only. It is dependency-injected and
 does not trigger microphone, accessibility, or automation OS prompts.
 
-Do not run UI tests as part of normal development or CI. They launch the real
+Do not run UI tests as part of normal development. They launch the real
 app and may require approving OS prompts. Run them only at a machine where you
 can approve prompts, using the `MouthKeyboardManualUI` scheme.
 
