@@ -11,7 +11,7 @@ final class HotkeyServiceTests: XCTestCase {
     private static let managedShortcutNames: [KeyboardShortcuts.Name] = [
         .activate, .activateAlt, .activateTertiary,
         .stopSession, .stopSessionAlt, .stopSessionTertiary,
-        .cancelSession, .captureScreenshot
+        .cancelSession, .captureScreenshot, .restartSession
     ]
     private var shortcutSnapshot: [KeyboardShortcuts.Name: KeyboardShortcuts.Shortcut?] = [:]
 
@@ -31,6 +31,33 @@ final class HotkeyServiceTests: XCTestCase {
         }
         shortcutSnapshot.removeAll()
         super.tearDown()
+    }
+
+    func testRestartShortcutDefaultsToControlR() {
+        XCTAssertEqual(KeyboardShortcuts.Name.restartSession.defaultShortcut, .init(.r, modifiers: [.control]))
+    }
+
+    func testRestartShortcutIsNeverEnabledWhileNotListening() {
+        var enabledStates: [Bool] = []
+        let service = HotkeyService(currentState: { .recording }, onArm: {}, now: { 0 })
+        service.setRestartShortcutEnabled = { enabledStates.append($0) }
+
+        // start() has not run, so the service is not listening: Ctrl-R stays released.
+        service.updateRestartShortcut(isRecording: true)
+        service.suspendRestartShortcut(false)
+        XCTAssertFalse(enabledStates.isEmpty)
+        XCTAssertFalse(enabledStates.contains(true))
+    }
+
+    func testRestartKeyDownIsIgnoredWhileNotListening() {
+        var restartCount = 0
+        let service = HotkeyService(currentState: { .recording }, onArm: {}, now: { 0 })
+        service.setRestartShortcutEnabled = { _ in }
+        service.onRestart = { restartCount += 1 }
+
+        service.updateRestartShortcut(isRecording: true)
+        service.handleRestartKeyDown()
+        XCTAssertEqual(restartCount, 0)
     }
 
     func testSingleTapArmsImmediately() {

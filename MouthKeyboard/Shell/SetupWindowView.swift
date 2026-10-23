@@ -343,6 +343,7 @@ struct SetupWindowView: View {
             .stopSessionAlt,
             .stopSessionTertiary,
             .captureScreenshot,
+            .restartSession,
         ]
         let hasCustomizedTapShortcut = managedTapShortcuts.contains {
             KeyboardShortcuts.getShortcut(for: $0) != $0.defaultShortcut
@@ -723,12 +724,14 @@ struct SetupWindowView: View {
             .stopSession,
             .stopSessionAlt,
             .stopSessionTertiary,
-            .captureScreenshot
+            .captureScreenshot,
+            .restartSession
         )
         preferences.restoreDefaultHoldShortcuts()
         HotkeyService.shared.configureHoldTarget()
         HotkeyService.shared.configureMouseBindings()
         HotkeyService.shared.refreshScreenshotShortcut()
+        HotkeyService.shared.refreshRestartShortcut()
         keyboardShortcutChangeNonce &+= 1
     }
 

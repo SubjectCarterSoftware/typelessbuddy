@@ -84,6 +84,7 @@ enum ShortcutBindingPolicy {
         snapshot: ShortcutBindingSnapshot
     ) -> Bool {
         KeyboardShortcuts.getShortcut(for: .captureScreenshot) == candidate
+            || KeyboardShortcuts.getShortcut(for: .restartSession) == candidate
             || snapshot.primaryHoldShortcut == candidate
             || snapshot.secondaryHoldShortcut == candidate
             || snapshot.tertiaryHoldShortcut == candidate
@@ -95,7 +96,8 @@ enum ShortcutBindingPolicy {
         snapshot: ShortcutBindingSnapshot
     ) -> Bool {
         if snapshot.tapShortcuts.contains(candidate)
-            || KeyboardShortcuts.getShortcut(for: .captureScreenshot) == candidate {
+            || KeyboardShortcuts.getShortcut(for: .captureScreenshot) == candidate
+            || KeyboardShortcuts.getShortcut(for: .restartSession) == candidate {
             return true
         }
 
@@ -121,6 +123,19 @@ enum ShortcutBindingPolicy {
             || snapshot.secondaryHoldShortcut == candidate
             || snapshot.tertiaryHoldShortcut == candidate
             || KeyboardShortcuts.getShortcut(for: .cancelSession) == candidate
+            || KeyboardShortcuts.getShortcut(for: .restartSession) == candidate
+    }
+
+    static func restartShortcutConflicts(
+        _ candidate: KeyboardShortcuts.Shortcut,
+        snapshot: ShortcutBindingSnapshot
+    ) -> Bool {
+        snapshot.tapShortcuts.contains(candidate)
+            || snapshot.primaryHoldShortcut == candidate
+            || snapshot.secondaryHoldShortcut == candidate
+            || snapshot.tertiaryHoldShortcut == candidate
+            || KeyboardShortcuts.getShortcut(for: .cancelSession) == candidate
+            || KeyboardShortcuts.getShortcut(for: .captureScreenshot) == candidate
     }
 
     static func mouseButtonConflicts(

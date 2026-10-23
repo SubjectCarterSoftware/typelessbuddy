@@ -177,6 +177,7 @@ struct RecordingPillView: View {
     private static let actionButtonSymbolSize: CGFloat = 20
     private static let filledActionCircleSize: CGFloat = 22
     private static let overlayActionSymbolSize: CGFloat = 13
+    private static let copyAttachmentsSymbolSize: CGFloat = 10
     private enum ActivityMeterMode: Equatable {
         case recording
         case processing
@@ -195,10 +196,14 @@ struct RecordingPillView: View {
     var screenshotDuplicateTick: Int = 0
     var screenshotsIncludeFiles: Bool = false
     var screenshotsIncludeImages: Bool = true
+    var successAttachmentsIncludeImages: Bool = false
+    var successAttachmentsIncludeFiles: Bool = false
     var onFinish: (() -> Void)?
+    var onRestart: (() -> Void)?
     var onCancel: (() -> Void)?
     var onSuccessClose: (() -> Void)?
     var onSuccessCopy: (() -> Void)?
+    var onSuccessCopyAttachments: (() -> Void)?
     var onSuccessAppend: (() -> Void)?
     var onScreenshotRemoveLast: (() -> Void)?
     var onScreenshotClearAll: (() -> Void)?
@@ -225,10 +230,14 @@ struct RecordingPillView: View {
         screenshotDuplicateTick: Int = 0,
         screenshotsIncludeFiles: Bool = false,
         screenshotsIncludeImages: Bool = true,
+        successAttachmentsIncludeImages: Bool = false,
+        successAttachmentsIncludeFiles: Bool = false,
         onFinish: (() -> Void)? = nil,
+        onRestart: (() -> Void)? = nil,
         onCancel: (() -> Void)? = nil,
         onSuccessClose: (() -> Void)? = nil,
         onSuccessCopy: (() -> Void)? = nil,
+        onSuccessCopyAttachments: (() -> Void)? = nil,
         onSuccessAppend: (() -> Void)? = nil,
         onScreenshotRemoveLast: (() -> Void)? = nil,
         onScreenshotClearAll: (() -> Void)? = nil,
@@ -247,10 +256,14 @@ struct RecordingPillView: View {
         self.screenshotDuplicateTick = screenshotDuplicateTick
         self.screenshotsIncludeFiles = screenshotsIncludeFiles
         self.screenshotsIncludeImages = screenshotsIncludeImages
+        self.successAttachmentsIncludeImages = successAttachmentsIncludeImages
+        self.successAttachmentsIncludeFiles = successAttachmentsIncludeFiles
         self.onFinish = onFinish
+        self.onRestart = onRestart
         self.onCancel = onCancel
         self.onSuccessClose = onSuccessClose
         self.onSuccessCopy = onSuccessCopy
+        self.onSuccessCopyAttachments = onSuccessCopyAttachments
         self.onSuccessAppend = onSuccessAppend
         self.onScreenshotRemoveLast = onScreenshotRemoveLast
         self.onScreenshotClearAll = onScreenshotClearAll
@@ -291,6 +304,14 @@ struct RecordingPillView: View {
         if includesImages && includesFiles { return "paperclip" }
         if includesFiles { return "doc.fill" }
         return "photo"
+    }
+
+    /// Glyph for the Done pill's "Copy screenshots" button: pictures for
+    /// images alone, stacked documents for files alone, `paperclip` for both.
+    static func successCopyAttachmentsSymbolName(includesImages: Bool, includesFiles: Bool) -> String {
+        if includesImages && includesFiles { return "paperclip" }
+        if includesFiles { return "doc.on.doc" }
+        return "photo.on.rectangle"
     }
 
     /// The left-button icon: the kind icon at rest, swapping to the
@@ -406,7 +427,7 @@ struct RecordingPillView: View {
             HStack(spacing: sideButtonGap) {
                 cancelButton
                 if mode == .recording {
-                    finishButton
+                    restartButton
                 } else {
                     appendButton(isEnabled: false)
                 }
@@ -418,7 +439,11 @@ struct RecordingPillView: View {
 
             HStack(spacing: sideButtonGap) {
                 screenshotCaptureButton
-                trailingCopyControl(configuration: .disabled)
+                if mode == .recording {
+                    finishButton
+                } else {
+                    trailingCopyControl(configuration: .disabled)
+                }
             }
             .frame(width: rightLaneWidth, alignment: .trailing)
         }
@@ -712,7 +737,7 @@ struct RecordingPillView: View {
                         .frame(maxWidth: .infinity, alignment: .center)
 
                     HStack(spacing: sideButtonGap) {
-                        screenshotCaptureButton
+                        successCopyAttachmentsButton
                         successCopyButton
                     }
                     .frame(width: laneWidth, alignment: .trailing)
@@ -742,6 +767,52 @@ struct RecordingPillView: View {
             configuration: .enabled,
             action: { onSuccessCopy?() }
         )
+    }
+
+    private var successCopyAttachmentsButton: some View {
+        let isEnabled = successAttachmentsIncludeImages || successAttachmentsIncludeFiles
+        let symbolName = Self.successCopyAttachmentsSymbolName(
+            includesImages: successAttachmentsIncludeImages,
+            includesFiles: successAttachmentsIncludeFiles
+        )
+
+        // Same look as the Copy control beside it: both are copy actions.
+        let configuration: PillCopyControlConfiguration = isEnabled ? .enabled : .disabled
+
+        return Button(action: { onSuccessCopyAttachments?() }) {
+            ZStack {
+                Circle()
+                    .fill(Color.white.opacity(configuration.circleOpacity))
+                    .frame(
+                        width: PillCopyControlConfiguration.controlDiameter,
+                        height: PillCopyControlConfiguration.controlDiameter
+                    )
+
+                Image(systemName: symbolName)
+                    .font(.system(size: Self.copyAttachmentsSymbolSize, weight: .semibold))
+                    .foregroundStyle(Color.white.opacity(configuration.iconOpacity))
+            }
+            .frame(width: PillCopyControlConfiguration.slotWidth, height: PillCopyControlConfiguration.slotHeight)
+            .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .disabled(!isEnabled)
+        .accessibilityLabel("Copy screenshots")
+        .accessibilityIdentifier(isEnabled ? "pill.successCopyAttachments" : "pill.successCopyAttachmentsDisabled")
+    }
+
+    private var restartButton: some View {
+        Button(action: { onRestart?() }) {
+            Image(systemName: "arrow.counterclockwise.circle.fill")
+                .font(.system(size: Self.actionButtonSymbolSize, weight: .bold))
+                .symbolRenderingMode(.palette)
+                .foregroundStyle(Color(white: 0.9), Color.orange)
+                .frame(width: Self.actionButtonFrame, height: Self.actionButtonFrame)
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Restart recording")
+        .accessibilityIdentifier("pill.restart")
     }
 
     private var finishButton: some View {
@@ -852,9 +923,9 @@ struct RecordingPillView: View {
 
     private func recoveryContent(feedback _: RecordingState.RecoveryFeedback) -> some View {
         return HStack(spacing: 8) {
-            Image(systemName: "arrow.clockwise.circle.fill")
+            Image(systemName: "arrow.counterclockwise.circle.fill")
                 .font(.system(size: 16, weight: .semibold))
-                .foregroundStyle(.blue)
+                .foregroundStyle(.orange)
 
             Text("Restarted")
                 .font(.system(size: 13, weight: .semibold))

@@ -183,7 +183,7 @@ final class ActivationStore: ObservableObject {
     private var sessionAttachments: [CollectedAttachment] = []
     // The attachments (if any) delivered alongside the current success text,
     // so the success-pill copy button can reproduce the same delivery.
-    private var currentSuccessAttachments: [CollectedAttachment] = []
+    @Published private(set) var currentSuccessAttachments: [CollectedAttachment] = []
     private var screenshotCollectionTask: Task<Void, Never>?
 
     convenience init(preferences: ShellPreferences, readinessStore: ReadinessStore) {
@@ -425,12 +425,24 @@ final class ActivationStore: ObservableObject {
 
     func copyCurrentSuccessResult() {
         guard let successText = currentSuccessText else { return }
-        if currentSuccessAttachments.isEmpty {
-            clipboardService.writeToClipboard(successText)
-        } else {
-            clipboardService.writeTextAndAttachments(text: successText, attachments: currentSuccessAttachments)
-        }
+        clipboardService.writeToClipboard(successText)
         refreshSuccessDismissTimer()
+    }
+
+    /// Done-pill "Copy screenshots": the delivered attachments alone, so Copy
+    /// and Copy screenshots each put exactly one thing on the clipboard.
+    func copyCurrentSuccessAttachments() {
+        guard !currentSuccessAttachments.isEmpty else { return }
+        clipboardService.writeAttachments(currentSuccessAttachments)
+        refreshSuccessDismissTimer()
+    }
+
+    var currentSuccessAttachmentsIncludeImages: Bool {
+        RecordingScreenshotCollector.includesImage(in: currentSuccessAttachments)
+    }
+
+    var currentSuccessAttachmentsIncludeFiles: Bool {
+        RecordingScreenshotCollector.includesNonImageFile(in: currentSuccessAttachments)
     }
 
     /// Recovers the most recent session's attachments onto the clipboard, for

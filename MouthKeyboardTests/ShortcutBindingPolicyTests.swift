@@ -8,7 +8,7 @@ final class ShortcutBindingPolicyTests: XCTestCase {
     private static let managedShortcutNames: [KeyboardShortcuts.Name] = [
         .activate, .activateAlt, .activateTertiary,
         .stopSession, .stopSessionAlt, .stopSessionTertiary,
-        .cancelSession, .captureScreenshot
+        .cancelSession, .captureScreenshot, .restartSession
     ]
 
     private var shortcutSnapshot: [KeyboardShortcuts.Name: KeyboardShortcuts.Shortcut?] = [:]
@@ -46,6 +46,33 @@ final class ShortcutBindingPolicyTests: XCTestCase {
         if let hold = snapshot.primaryHoldShortcut {
             XCTAssertTrue(ShortcutBindingPolicy.screenshotShortcutConflicts(hold, snapshot: snapshot))
         }
+    }
+
+    func testRestartRejectsRecordingControlsAndScreenshotKey() {
+        let preferences = ShellPreferences(userDefaults: UserDefaults(suiteName: UUID().uuidString)!)
+        let screenshotKey = KeyboardShortcuts.Shortcut(.s)
+        KeyboardShortcuts.setShortcut(screenshotKey, for: .captureScreenshot)
+        let snapshot = ShortcutBindingSnapshot.current(preferences: preferences)
+
+        XCTAssertFalse(ShortcutBindingPolicy.restartShortcutConflicts(
+            KeyboardShortcuts.Shortcut(.r, modifiers: [.control]), snapshot: snapshot
+        ))
+        XCTAssertTrue(ShortcutBindingPolicy.restartShortcutConflicts(screenshotKey, snapshot: snapshot))
+        XCTAssertTrue(ShortcutBindingPolicy.restartShortcutConflicts(
+            KeyboardShortcuts.Shortcut(.v, modifiers: [.control]), snapshot: snapshot
+        ))
+        XCTAssertTrue(ShortcutBindingPolicy.restartShortcutConflicts(
+            KeyboardShortcuts.Shortcut(.v, modifiers: [.control, .shift]), snapshot: snapshot
+        ))
+    }
+
+    func testOtherControlsRejectAssignedRestartKey() {
+        let preferences = ShellPreferences(userDefaults: UserDefaults(suiteName: UUID().uuidString)!)
+        let candidate = KeyboardShortcuts.Shortcut(.r, modifiers: [.control])
+        let snapshot = ShortcutBindingSnapshot.current(preferences: preferences)
+        XCTAssertTrue(ShortcutBindingPolicy.screenshotShortcutConflicts(candidate, snapshot: snapshot))
+        XCTAssertTrue(ShortcutBindingPolicy.tapShortcutConflictsWithHold(candidate, snapshot: snapshot))
+        XCTAssertTrue(ShortcutBindingPolicy.holdShortcutConflicts(candidate, slot: .primary, snapshot: snapshot))
     }
 
     func testRecordingControlsRejectAssignedScreenshotKey() {

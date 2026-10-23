@@ -450,6 +450,12 @@ extension SetupWindowView {
                         onShortcutChanged: onTapShortcutChanged
                     )
                 }
+                SetupFieldRow(title: "Restart recording") {
+                    RestartShortcutRecorder(
+                        preferences: preferences,
+                        onShortcutChanged: onTapShortcutChanged
+                    )
+                }
             }
         }
     }

@@ -454,6 +454,21 @@ final class ShellPreferencesModelTests: XCTestCase {
         )
     }
 
+    func testSuccessCopyAttachmentsSymbolNameReflectsAttachmentKinds() {
+        XCTAssertEqual(
+            RecordingPillView.successCopyAttachmentsSymbolName(includesImages: true, includesFiles: false),
+            "photo.on.rectangle"
+        )
+        XCTAssertEqual(
+            RecordingPillView.successCopyAttachmentsSymbolName(includesImages: false, includesFiles: true),
+            "doc.on.doc"
+        )
+        XCTAssertEqual(
+            RecordingPillView.successCopyAttachmentsSymbolName(includesImages: true, includesFiles: true),
+            "paperclip"
+        )
+    }
+
     func testScreenshotBadgeLeftIconSymbolNameSwapsToMinusOnBadgeHover() {
         XCTAssertEqual(
             RecordingPillView.screenshotBadgeLeftIconSymbolName(includesImages: true, includesFiles: false, isHoveringBadge: false),

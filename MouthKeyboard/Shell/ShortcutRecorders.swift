@@ -103,6 +103,7 @@ struct ShortcutRecorderField: View {
 private enum ShortcutRecorderRuntime {
     static func disableManagedShortcuts() {
         HotkeyService.shared.suspendScreenshotShortcut(true)
+        HotkeyService.shared.suspendRestartShortcut(true)
         KeyboardShortcuts.disable(.activate, .activateAlt, .activateTertiary)
         KeyboardShortcuts.disable(.stopSession, .stopSessionAlt, .stopSessionTertiary)
         KeyboardShortcuts.disable(.cancelSession)
@@ -115,6 +116,7 @@ private enum ShortcutRecorderRuntime {
         KeyboardShortcuts.enable(.cancelSession)
         HotkeyService.shared.setMouseBindingsEnabled(true)
         HotkeyService.shared.suspendScreenshotShortcut(false)
+        HotkeyService.shared.suspendRestartShortcut(false)
     }
 }
 
@@ -122,6 +124,40 @@ private enum ShortcutRecorderRuntime {
 /// function key: it is registered only for an active voice recording.
 struct ScreenshotShortcutRecorder: View {
     @ObservedObject var preferences: ShellPreferences
+    var onShortcutChanged: () -> Void = {}
+
+    var body: some View {
+        RecordingOnlyShortcutRecorder(
+            name: .captureScreenshot,
+            accessibilityID: "setupWindow.captureScreenshot.recorder",
+            preferences: preferences,
+            conflicts: ShortcutBindingPolicy.screenshotShortcutConflicts,
+            onShortcutChanged: onShortcutChanged
+        )
+    }
+}
+
+/// Default is Ctrl-R; like the screenshot binding it is live only during a recording.
+struct RestartShortcutRecorder: View {
+    @ObservedObject var preferences: ShellPreferences
+    var onShortcutChanged: () -> Void = {}
+
+    var body: some View {
+        RecordingOnlyShortcutRecorder(
+            name: .restartSession,
+            accessibilityID: "setupWindow.restartSession.recorder",
+            preferences: preferences,
+            conflicts: ShortcutBindingPolicy.restartShortcutConflicts,
+            onShortcutChanged: onShortcutChanged
+        )
+    }
+}
+
+private struct RecordingOnlyShortcutRecorder: View {
+    let name: KeyboardShortcuts.Name
+    let accessibilityID: String
+    @ObservedObject var preferences: ShellPreferences
+    let conflicts: (KeyboardShortcuts.Shortcut, ShortcutBindingSnapshot) -> Bool
     var onShortcutChanged: () -> Void = {}
     @State private var isRecording = false
     @State private var keyMonitor: Any?
@@ -131,7 +167,7 @@ struct ScreenshotShortcutRecorder: View {
 
     private var shortcut: KeyboardShortcuts.Shortcut? {
         _ = changeNonce
-        return KeyboardShortcuts.getShortcut(for: .captureScreenshot)
+        return KeyboardShortcuts.getShortcut(for: name)
     }
 
     var body: some View {
@@ -139,12 +175,12 @@ struct ScreenshotShortcutRecorder: View {
             ShortcutRecorderField(
                 displayText: shortcut?.description ?? "Click to set",
                 isRecording: isRecording,
-                isNonDefault: shortcut != nil,
+                isNonDefault: shortcut != name.defaultShortcut,
                 isEmpty: shortcut == nil,
-                accessibilityID: "setupWindow.captureScreenshot.recorder",
+                accessibilityID: accessibilityID,
                 recordingPrompt: "Press key or combo",
                 onClear: {
-                    KeyboardShortcuts.setShortcut(nil, for: .captureScreenshot)
+                    KeyboardShortcuts.setShortcut(nil, for: name)
                     changed()
                 },
                 onStartRecording: startRecording
@@ -169,16 +205,15 @@ struct ScreenshotShortcutRecorder: View {
                 return nil
             }
             guard !event.isARepeat, let candidate = KeyboardShortcuts.Shortcut(event: event) else { return nil }
-            guard !ShortcutBindingPolicy.screenshotShortcutConflicts(
-                candidate, snapshot: .current(preferences: preferences)
-            ) else {
+            guard !conflicts(candidate, .current(preferences: preferences)) else {
                 validationMessage = "Already used by a recording control. Choose another key."
                 return nil
             }
-            KeyboardShortcuts.setShortcut(candidate, for: .captureScreenshot)
+            KeyboardShortcuts.setShortcut(candidate, for: name)
             // setShortcut registers immediately; remove it again until recording
             // resumes. No unmodified key may remain grabbed in Settings.
             HotkeyService.shared.refreshScreenshotShortcut()
+            HotkeyService.shared.refreshRestartShortcut()
             changed()
             finishRecording()
             return nil
@@ -194,6 +229,7 @@ struct ScreenshotShortcutRecorder: View {
         validationMessage = nil
         onShortcutChanged()
         HotkeyService.shared.refreshScreenshotShortcut()
+        HotkeyService.shared.refreshRestartShortcut()
     }
 
     private func finishRecording() {

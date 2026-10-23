@@ -6246,9 +6246,39 @@ extension ActivationStoreTests {
         XCTAssertEqual(store.lastSessionAttachments, successAttachmentsBefore)
         XCTAssertEqual(store.sessionScreenshotCount, 1)
 
-        let writesBeforeNoOp = clipboard.textAndAttachmentsWrites.count
+        // Copy is text only; Copy screenshots is attachments only.
+        let combinedWritesBefore = clipboard.textAndAttachmentsWrites.count
+        let textWritesBefore = clipboard.writeCount
         store.copyCurrentSuccessResult()
-        XCTAssertEqual(clipboard.textAndAttachmentsWrites.count, writesBeforeNoOp + 1)
-        XCTAssertEqual(clipboard.textAndAttachmentsWrites.last?.attachments, [.image(image)])
+        XCTAssertEqual(clipboard.writeCount, textWritesBefore + 1)
+        XCTAssertEqual(clipboard.textAndAttachmentsWrites.count, combinedWritesBefore)
+
+        let attachmentWritesBefore = clipboard.attachmentsOnlyWrites.count
+        store.copyCurrentSuccessAttachments()
+        XCTAssertEqual(clipboard.attachmentsOnlyWrites.count, attachmentWritesBefore + 1)
+        XCTAssertEqual(clipboard.attachmentsOnlyWrites.last, [.image(image)])
+        XCTAssertTrue(store.currentSuccessAttachmentsIncludeImages)
+        XCTAssertFalse(store.currentSuccessAttachmentsIncludeFiles)
+    }
+
+    func test_copyCurrentSuccessAttachments_isNoOpWithoutAttachments() async throws {
+        let preferences = makePreferencesWithTriggerStore()
+        preferences.alwaysAutoPaste = false
+        let clipboard = ActivationStoreMockClipboard()
+        let store = makeStore(
+            permissionsAuthorized: true,
+            transcriber: ActivationStoreMockTranscriber(result: .success("hello world")),
+            clipboard: clipboard,
+            preferences: preferences
+        )
+
+        store.arm()
+        store.finish()
+        await waitUntil { store.state.isTerminal }
+
+        store.copyCurrentSuccessAttachments()
+        XCTAssertTrue(clipboard.attachmentsOnlyWrites.isEmpty)
+        XCTAssertFalse(store.currentSuccessAttachmentsIncludeImages)
+        XCTAssertFalse(store.currentSuccessAttachmentsIncludeFiles)
     }
 }

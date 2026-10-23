@@ -50,6 +50,8 @@ Say "buddy" anywhere in the message when you want the assistant to rewrite or re
 
 While recording, click the Screenshot button (or press your **Take screenshot** key) to trigger macOS's own region screenshot, the same as pressing Cmd+Ctrl+Shift+4. Drag to copy a region to the clipboard and queue one screenshot, or press Escape to cancel. No Screen Recording permission is needed. This relies on the system "Copy picture of selected area to the clipboard" shortcut being enabled (System Settings → Keyboard → Keyboard Shortcuts → Screenshots) and on the Accessibility permission that auto-paste already uses. Voice recording continues during selection. Set **Take screenshot** in **Settings → Hotkeys** to use a single key or a key combination; the shortcut is active only during recording and is unassigned by default. If you finish recording during selection, the app waits for the capture or cancellation before processing your transcript.
 
+While recording, click the orange Restart button (or press Ctrl-R, which you can change under **Settings → Hotkeys**; it is active only during recording) to discard what you have said so far and keep recording. Screenshots you have already copied are kept. On the Done pill, **Copy** copies the text and **Copy screenshots** copies the collected images or files.
+
 First-launch setup includes an optional **Screenshots While You Speak** step after recording shortcuts. Set a screenshot key there, or choose **Skip for Now** and use the Screenshot button.
 
 ## Privacy

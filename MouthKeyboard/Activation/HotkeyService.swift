@@ -12,6 +12,7 @@ extension KeyboardShortcuts.Name {
     static let stopSessionAlt = Self("stopSessionAlt")
     static let stopSessionTertiary = Self("stopSessionTertiary")
     static let captureScreenshot = Self("captureScreenshot")
+    static let restartSession = Self("restartSession", default: .init(.r, modifiers: [.control]))
 }
 
 enum HoldBindingSlot {
@@ -203,6 +204,42 @@ final class HotkeyService {
 
     static func screenshotShortcutShouldBeEnabled(isListening: Bool, isRecording: Bool, isSuspended: Bool) -> Bool {
         isListening && isRecording && !isSuspended
+    }
+
+    private var restartRecordingActive = false
+    private var restartShortcutSuspended = false
+    var onRestart: () -> Void = {}
+    // Ctrl-R must never be grabbed outside a recording, so this is enabled only then.
+    var setRestartShortcutEnabled: (Bool) -> Void = { enabled in
+        if enabled {
+            KeyboardShortcuts.enable(.restartSession)
+        } else {
+            KeyboardShortcuts.disable(.restartSession)
+        }
+    }
+
+    func updateRestartShortcut(isRecording: Bool) {
+        restartRecordingActive = isRecording
+        refreshRestartShortcut()
+    }
+
+    func suspendRestartShortcut(_ suspended: Bool) {
+        restartShortcutSuspended = suspended
+        refreshRestartShortcut()
+    }
+
+    func refreshRestartShortcut() {
+        setRestartShortcutEnabled(Self.screenshotShortcutShouldBeEnabled(
+            isListening: isListening,
+            isRecording: restartRecordingActive,
+            isSuspended: restartShortcutSuspended
+        ))
+    }
+
+    func handleRestartKeyDown() {
+        guard isListening, restartRecordingActive, !restartShortcutSuspended,
+              currentState() == .recording else { return }
+        onRestart()
     }
 
     func handleScreenshotKeyDown() {
@@ -434,11 +471,18 @@ final class HotkeyService {
                 }
             }
 
+            KeyboardShortcuts.onKeyDown(for: .restartSession) { [weak self] in
+                Task { @MainActor [weak self] in
+                    self?.handleRestartKeyDown()
+                }
+            }
+
             isListening = true
         }
 
         configureHoldTarget()
         updateScreenshotShortcut(isRecording: currentState() == .recording)
+        updateRestartShortcut(isRecording: currentState() == .recording)
         configureMouseBindings()
         _ = holdMonitor.start()
         _ = mouseMonitor.start()
@@ -485,6 +529,8 @@ final class HotkeyService {
     func stop() {
         screenshotRecordingActive = false
         setScreenshotShortcutEnabled(false)
+        restartRecordingActive = false
+        setRestartShortcutEnabled(false)
         KeyboardShortcuts.disable(.activate, .activateAlt, .activateTertiary)
         KeyboardShortcuts.disable(.stopSession, .stopSessionAlt, .stopSessionTertiary)
         KeyboardShortcuts.disable(.cancelSession)
