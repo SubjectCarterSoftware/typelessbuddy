@@ -1,89 +1,155 @@
 import AppKit
-import CoreGraphics
+import ApplicationServices
+import Carbon.HIToolbox
 import Foundation
 
-struct ScreenshotPermissionService {
-    var isAuthorized: () -> Bool
-    var requestAccess: () -> Bool
-
-    static let live = Self(
-        isAuthorized: { CGPreflightScreenCaptureAccess() },
-        requestAccess: { CGRequestScreenCaptureAccess() }
-    )
-
-    @MainActor
-    static func openSettings() {
-        guard let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture") else { return }
-        NSWorkspace.shared.open(url)
-    }
-}
-
 enum ScreenshotCaptureError: LocalizedError {
-    case screenRecordingPermissionRequired
+    case accessibilityRequired
 
     var errorDescription: String? {
-        "Allow Mouth Keyboard in System Settings → Privacy & Security → Screen & System Audio Recording, then try Screenshot again. If macOS asks you to quit and reopen Mouth Keyboard, do that first. Voice dictation does not require this permission."
+        "Allow Mouth Keyboard in System Settings → Privacy & Security → Accessibility (the same permission auto-paste uses), then try Screenshot again. Voice dictation does not require this permission."
     }
 }
 
-/// Uses the system's interactive, region-only screenshot UI. No custom overlay
-/// or simulated keyboard shortcut, and no files written to disk.
+/// Starts the system's own region screenshot by synthesizing Cmd+Ctrl+Shift+4
+/// ("Copy picture of selected area to the clipboard"). macOS draws the UI and
+/// does the capture, so no Screen Recording permission is needed — only the
+/// Accessibility permission already used to post auto-paste key events.
+///
+/// There is no process to wait on, so completion is inferred: the pasteboard
+/// changes, Escape is pressed, a mouse-up arrives with no clipboard change
+/// within a short grace period (aborted selection), or a backstop times out.
 @MainActor
 protocol NativeScreenshotCapturing: AnyObject {
     func start(onCompletion: @escaping @MainActor () -> Void) throws
     func cancel()
 }
 
+/// Injection points so the service is testable without real events or time.
+struct NativeScreenshotEnvironment {
+    var isTrusted: () -> Bool
+    var postShortcut: () -> Void
+    var changeCount: () -> Int
+    /// Installs global Escape / left-mouse-up monitors; returns a remover.
+    var installMonitors: (
+        _ onEscape: @escaping @MainActor () -> Void,
+        _ onMouseUp: @escaping @MainActor () -> Void
+    ) -> () -> Void
+    /// Runs the action once after the delay on the main actor; returns a canceller.
+    var schedule: (_ delay: TimeInterval, _ action: @escaping @MainActor () -> Void) -> () -> Void
+
+    static let live = Self(
+        isTrusted: { AXIsProcessTrusted() },
+        postShortcut: {
+            // Cmd+Ctrl+Shift+4, mirroring PasteService's synthetic key events.
+            guard let source = CGEventSource(stateID: .combinedSessionState),
+                  let down = CGEvent(keyboardEventSource: source, virtualKey: CGKeyCode(kVK_ANSI_4), keyDown: true),
+                  let up = CGEvent(keyboardEventSource: source, virtualKey: CGKeyCode(kVK_ANSI_4), keyDown: false)
+            else {
+                NSLog("MouthKeyboard: Synthetic screenshot shortcut failure (could not create key events).")
+                return
+            }
+            let flags: CGEventFlags = [.maskCommand, .maskControl, .maskShift]
+            down.flags = flags
+            up.flags = flags
+            down.post(tap: .cghidEventTap)
+            up.post(tap: .cghidEventTap)
+        },
+        changeCount: { NSPasteboard.general.changeCount },
+        installMonitors: { onEscape, onMouseUp in
+            let monitor = NSEvent.addGlobalMonitorForEvents(matching: [.keyDown, .leftMouseUp]) { event in
+                // Global monitor handlers are delivered on the main thread.
+                MainActor.assumeIsolated {
+                    if event.type == .keyDown, event.keyCode == 53 {
+                        onEscape()
+                    } else if event.type == .leftMouseUp {
+                        onMouseUp()
+                    }
+                }
+            }
+            return { if let monitor { NSEvent.removeMonitor(monitor) } }
+        },
+        schedule: { delay, action in
+            let timer = Timer.scheduledTimer(withTimeInterval: delay, repeats: false) { _ in
+                MainActor.assumeIsolated { action() }
+            }
+            return { timer.invalidate() }
+        }
+    )
+}
+
 @MainActor
 final class NativeScreenshotService: NativeScreenshotCapturing {
-    private var process: Process?
-    private let launch: (Process) throws -> Void
-    private let permission: ScreenshotPermissionService
+    static let pollInterval: TimeInterval = 0.1
+    static let mouseUpGrace: TimeInterval = 2
+    static let backstopTimeout: TimeInterval = 60
 
-    init(
-        permission: ScreenshotPermissionService = .live,
-        launch: @escaping (Process) throws -> Void = { try $0.run() }
-    ) {
-        self.permission = permission
-        self.launch = launch
+    private let environment: NativeScreenshotEnvironment
+    private var completion: (@MainActor () -> Void)?
+    private var baselineChangeCount = 0
+    private var removeMonitors: (() -> Void)?
+    private var cancelPoll: (() -> Void)?
+    private var cancelGrace: (() -> Void)?
+    private var cancelBackstop: (() -> Void)?
+
+    init(environment: NativeScreenshotEnvironment = .live) {
+        self.environment = environment
     }
 
     func start(onCompletion: @escaping @MainActor () -> Void) throws {
-        guard process == nil else { return }
-        // Permission belongs to Mouth Keyboard even though the selection UI is
-        // Apple's. Never launch the capture process after a denial: doing so
-        // produces the additional "Screenshots are not allowed" system alert.
-        guard permission.isAuthorized() || permission.requestAccess() else {
-            throw ScreenshotCaptureError.screenRecordingPermissionRequired
+        guard completion == nil else { return }
+        guard environment.isTrusted() else {
+            throw ScreenshotCaptureError.accessibilityRequired
         }
-        let capture = Process()
-        capture.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
-        // -s prohibits switching to window mode. -c sends the image to the
-        // clipboard. -d lets macOS present capture errors; Escape stays native.
-        capture.arguments = ["-i", "-s", "-c", "-x", "-d"]
-        capture.standardOutput = FileHandle.nullDevice
-        capture.standardError = FileHandle.nullDevice
-        capture.terminationHandler = { [weak self] finished in
-            Task { @MainActor [weak self] in
-                guard let self, self.process === finished else { return }
-                self.process = nil
-                onCompletion()
-            }
-        }
-        process = capture
-        do {
-            try launch(capture)
-        } catch {
-            process = nil
-            throw error
-        }
+        completion = onCompletion
+        baselineChangeCount = environment.changeCount()
+        removeMonitors = environment.installMonitors(
+            { [weak self] in self?.finish() },
+            { [weak self] in self?.mouseWasReleased() }
+        )
+        cancelBackstop = environment.schedule(Self.backstopTimeout) { [weak self] in self?.finish() }
+        schedulePoll()
+        environment.postShortcut()
     }
 
     func cancel() {
-        let capture = process
-        process = nil
-        if capture?.isRunning == true {
-            capture?.terminate()
+        completion = nil
+        tearDown()
+    }
+
+    private func schedulePoll() {
+        cancelPoll = environment.schedule(Self.pollInterval) { [weak self] in
+            guard let self, self.completion != nil else { return }
+            if self.environment.changeCount() != self.baselineChangeCount {
+                self.finish()
+            } else {
+                self.schedulePoll()
+            }
         }
+    }
+
+    /// A release with no clipboard change soon after means a click or aborted
+    /// selection; a real capture changes the pasteboard and finishes first.
+    private func mouseWasReleased() {
+        guard completion != nil, cancelGrace == nil else { return }
+        cancelGrace = environment.schedule(Self.mouseUpGrace) { [weak self] in self?.finish() }
+    }
+
+    private func finish() {
+        guard let callback = completion else { return }
+        completion = nil
+        tearDown()
+        callback()
+    }
+
+    private func tearDown() {
+        removeMonitors?()
+        cancelPoll?()
+        cancelGrace?()
+        cancelBackstop?()
+        removeMonitors = nil
+        cancelPoll = nil
+        cancelGrace = nil
+        cancelBackstop = nil
     }
 }

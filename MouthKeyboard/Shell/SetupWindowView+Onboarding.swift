@@ -267,13 +267,6 @@ extension SetupWindowView {
 
             HStack(alignment: .top, spacing: 16) {
                 OnboardingFeatureCard(
-                    systemImage: "lock.shield",
-                    title: "Screen access"
-                ) {
-                    ScreenshotPermissionControls()
-                }
-
-                OnboardingFeatureCard(
                     systemImage: "keyboard",
                     title: "Shortcut",
                     badgeTitle: "Optional"

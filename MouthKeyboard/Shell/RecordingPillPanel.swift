@@ -476,12 +476,6 @@ private struct RecordingPillViewWrapper: View {
             get: { activationStore.screenshotCaptureError != nil },
             set: { if !$0 { activationStore.screenshotCaptureError = nil } }
         )) {
-            if activationStore.screenshotPermissionRequired {
-                Button("Open System Settings") {
-                    activationStore.screenshotCaptureError = nil
-                    ScreenshotPermissionService.openSettings()
-                }
-            }
             Button("OK") { activationStore.screenshotCaptureError = nil }
         } message: {
             Text(activationStore.screenshotCaptureError ?? "")

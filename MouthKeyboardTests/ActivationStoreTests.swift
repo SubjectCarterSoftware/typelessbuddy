@@ -69,21 +69,20 @@ final class ActivationStoreTests: XCTestCase {
         store.stop()
     }
 
-    func testScreenshotPermissionDenialKeepsDictationAvailableAndOffersRecovery() async {
+    func testScreenshotAccessibilityDenialKeepsDictationAvailableAndAllowsRetry() async {
         let capture = StubNativeScreenshotService()
-        capture.launchError = ScreenshotCaptureError.screenRecordingPermissionRequired
+        capture.launchError = ScreenshotCaptureError.accessibilityRequired
         let store = makeStore(permissionsAuthorized: true, nativeScreenshotService: capture)
         store.arm()
         store.captureScreenshot()
         await waitUntil { store.screenshotCaptureError != nil }
         XCTAssertEqual(store.state, .recording)
         XCTAssertFalse(store.isCapturingScreenshot)
-        XCTAssertTrue(store.screenshotPermissionRequired)
         XCTAssertEqual(store.sessionScreenshotCount, 0)
         capture.launchError = nil
         store.captureScreenshot()
         await waitUntil { capture.startCount == 2 }
-        XCTAssertFalse(store.screenshotPermissionRequired)
+        XCTAssertNil(store.screenshotCaptureError)
         capture.complete()
         store.stop()
     }

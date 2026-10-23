@@ -5,93 +5,151 @@ import XCTest
 
 @MainActor
 final class NativeScreenshotServiceTests: XCTestCase {
-    private func makeAuthorizedService(launch: @escaping (Process) throws -> Void) -> NativeScreenshotService {
-        NativeScreenshotService(permission: ScreenshotPermissionService(
-            isAuthorized: { true },
-            requestAccess: { XCTFail("Already authorized capture must not request permission"); return false }
-        ), launch: launch)
+    /// Drives the service with fake trust, pasteboard, monitors and time.
+    private final class Harness {
+        var trusted = true
+        var changeCount = 0
+        var posts = 0
+        var escape: (@MainActor () -> Void)?
+        var mouseUp: (@MainActor () -> Void)?
+        var monitorsInstalled = 0
+        var monitorsRemoved = 0
+        private var timers: [(id: Int, delay: TimeInterval, action: @MainActor () -> Void)] = []
+        private var nextID = 0
+
+        var activeTimerCount: Int { timers.count }
+
+        lazy var environment = NativeScreenshotEnvironment(
+            isTrusted: { [unowned self] in trusted },
+            postShortcut: { [unowned self] in posts += 1 },
+            changeCount: { [unowned self] in changeCount },
+            installMonitors: { [unowned self] onEscape, onMouseUp in
+                monitorsInstalled += 1
+                escape = onEscape
+                mouseUp = onMouseUp
+                return { [unowned self] in monitorsRemoved += 1 }
+            },
+            schedule: { [unowned self] delay, action in
+                let id = nextID
+                nextID += 1
+                timers.append((id, delay, action))
+                return { [unowned self] in timers.removeAll { $0.id == id } }
+            }
+        )
+
+        /// Fires every pending timer whose delay is at most `delay`.
+        @MainActor func fire(upTo delay: TimeInterval) {
+            let due = timers.filter { $0.delay <= delay }
+            timers.removeAll { entry in due.contains { $0.id == entry.id } }
+            due.forEach { $0.action() }
+        }
     }
 
-    func testDeniedPermissionNeverLaunchesNativeCapture() {
-        var requests = 0
-        var launches = 0
-        let service = NativeScreenshotService(permission: ScreenshotPermissionService(
-            isAuthorized: { false },
-            requestAccess: { requests += 1; return false }
-        ), launch: { _ in launches += 1 })
+    func testStartPostsShortcutWhenTrusted() throws {
+        let h = Harness()
+        let service = NativeScreenshotService(environment: h.environment)
+        try service.start(onCompletion: {})
+        XCTAssertEqual(h.posts, 1)
+        service.cancel()
+    }
+
+    func testUntrustedThrowsAndDoesNotPost() {
+        let h = Harness()
+        h.trusted = false
+        let service = NativeScreenshotService(environment: h.environment)
         XCTAssertThrowsError(try service.start(onCompletion: {})) { error in
             XCTAssertTrue(error is ScreenshotCaptureError)
         }
-        XCTAssertEqual(requests, 1)
-        XCTAssertEqual(launches, 0, "Do not produce a second system error by launching without access")
+        XCTAssertEqual(h.posts, 0)
+        XCTAssertEqual(h.monitorsInstalled, 0)
     }
 
-    func testPermissionGrantLaunchesCaptureAndDeniedAttemptCanBeRetried() throws {
-        var authorized = false
-        var requests = 0
-        var launches = 0
-        let service = NativeScreenshotService(permission: ScreenshotPermissionService(
-            isAuthorized: { authorized },
-            requestAccess: { requests += 1; return authorized }
-        ), launch: { _ in launches += 1 })
-        XCTAssertThrowsError(try service.start(onCompletion: {}))
-        authorized = true
-        try service.start(onCompletion: {})
-        XCTAssertEqual(requests, 1)
-        XCTAssertEqual(launches, 1)
-        service.cancel()
-    }
-
-    func testPermissionGrantedByPromptCanStartCaptureImmediately() throws {
-        var launches = 0
-        let service = NativeScreenshotService(permission: ScreenshotPermissionService(
-            isAuthorized: { false }, requestAccess: { true }
-        ), launch: { _ in launches += 1 })
-        try service.start(onCompletion: {})
-        XCTAssertEqual(launches, 1)
-        service.cancel()
-    }
-
-    func testLaunchUsesNativeRegionOnlyClipboardCaptureAndIgnoresSecondStart() throws {
-        var launched: [Process] = []
-        let service = makeAuthorizedService(launch: { launched.append($0) })
-        try service.start(onCompletion: {})
-        try service.start(onCompletion: {})
-        XCTAssertEqual(launched.count, 1)
-        XCTAssertEqual(launched.first?.executableURL?.path, "/usr/sbin/screencapture")
-        XCTAssertEqual(launched.first?.arguments, ["-i", "-s", "-c", "-x", "-d"])
-        service.cancel()
-    }
-
-    func testEscapeCompletionAllowsAnotherCaptureAndCancelledCallbackIsIgnored() async throws {
-        var launched: [Process] = []
+    func testCompletesOnceOnClipboardChangeAndTearsDown() throws {
+        let h = Harness()
         var completed = 0
-        let service = makeAuthorizedService(launch: { launched.append($0) })
+        let service = NativeScreenshotService(environment: h.environment)
         try service.start { completed += 1 }
-        let first = try XCTUnwrap(launched.first)
-        first.terminationHandler?(first) // Escape exits the native process too.
-        await Task.yield()
+        h.fire(upTo: NativeScreenshotService.pollInterval)
+        XCTAssertEqual(completed, 0, "No clipboard change yet")
+        h.changeCount += 1
+        h.fire(upTo: NativeScreenshotService.pollInterval)
+        h.fire(upTo: 1000)
         XCTAssertEqual(completed, 1)
+        XCTAssertEqual(h.monitorsRemoved, 1)
+        XCTAssertEqual(h.activeTimerCount, 0)
+    }
+
+    func testEscapeCompletes() throws {
+        let h = Harness()
+        var completed = 0
+        let service = NativeScreenshotService(environment: h.environment)
         try service.start { completed += 1 }
-        let second = launched[1]
+        h.escape?()
+        h.escape?()
+        XCTAssertEqual(completed, 1)
+        XCTAssertEqual(h.monitorsRemoved, 1)
+        XCTAssertEqual(h.activeTimerCount, 0)
+    }
+
+    func testMouseUpWithoutClipboardChangeCompletesAfterGrace() throws {
+        let h = Harness()
+        var completed = 0
+        let service = NativeScreenshotService(environment: h.environment)
+        try service.start { completed += 1 }
+        h.mouseUp?()
+        h.fire(upTo: NativeScreenshotService.pollInterval)
+        XCTAssertEqual(completed, 0, "Grace period has not elapsed")
+        h.fire(upTo: NativeScreenshotService.mouseUpGrace)
+        XCTAssertEqual(completed, 1)
+        XCTAssertEqual(h.activeTimerCount, 0)
+    }
+
+    func testMouseUpFollowedByClipboardChangeCompletesOnce() throws {
+        let h = Harness()
+        var completed = 0
+        let service = NativeScreenshotService(environment: h.environment)
+        try service.start { completed += 1 }
+        h.mouseUp?()
+        h.changeCount += 1
+        h.fire(upTo: NativeScreenshotService.pollInterval)
+        h.fire(upTo: 1000)
+        XCTAssertEqual(completed, 1)
+    }
+
+    func testBackstopTimeoutCompletes() throws {
+        let h = Harness()
+        var completed = 0
+        let service = NativeScreenshotService(environment: h.environment)
+        try service.start { completed += 1 }
+        h.fire(upTo: NativeScreenshotService.backstopTimeout)
+        XCTAssertEqual(completed, 1)
+    }
+
+    func testCancelStopsWithoutCompleting() throws {
+        let h = Harness()
+        var completed = 0
+        let service = NativeScreenshotService(environment: h.environment)
+        try service.start { completed += 1 }
         service.cancel()
-        second.terminationHandler?(second)
-        await Task.yield()
-        XCTAssertEqual(completed, 1)
+        h.changeCount += 1
+        h.fire(upTo: 1000)
+        h.escape?()
+        XCTAssertEqual(completed, 0)
+        XCTAssertEqual(h.monitorsRemoved, 1)
+        XCTAssertEqual(h.activeTimerCount, 0)
         try service.start { completed += 1 }
-        XCTAssertEqual(launched.count, 3)
+        XCTAssertEqual(h.posts, 2, "A cancelled capture can be started again")
         service.cancel()
     }
 
-    func testLaunchFailureDoesNotLeaveCaptureStuck() {
-        var launches = 0
-        let service = makeAuthorizedService(launch: { _ in
-            launches += 1
-            throw CocoaError(.executableNotLoadable)
-        })
-        XCTAssertThrowsError(try service.start(onCompletion: {}))
-        XCTAssertThrowsError(try service.start(onCompletion: {}))
-        XCTAssertEqual(launches, 2)
+    func testSecondStartWhileActiveIsIgnored() throws {
+        let h = Harness()
+        let service = NativeScreenshotService(environment: h.environment)
+        try service.start(onCompletion: {})
+        try service.start(onCompletion: {})
+        XCTAssertEqual(h.posts, 1)
+        XCTAssertEqual(h.monitorsInstalled, 1)
+        service.cancel()
     }
 
     func testShortcutIsRegisteredOnlyWhileListeningAndRecordingAndNotAssigningKeys() {

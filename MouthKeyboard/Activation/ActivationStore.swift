@@ -58,7 +58,6 @@ final class ActivationStore: ObservableObject {
     @Published private(set) var sessionScreenshotCount = 0
     @Published private(set) var isCapturingScreenshot = false
     @Published var screenshotCaptureError: String?
-    @Published private(set) var screenshotPermissionRequired = false
     @Published private(set) var sessionScreenshotsFull = false
     /// Incremented (never reset mid-session) each time a duplicate copy is
     /// seen, so the pill can trigger a one-shot shake animation off the change.
@@ -273,7 +272,6 @@ final class ActivationStore: ObservableObject {
         guard state == .recording, !isCapturingScreenshot, !sessionScreenshotsFull else { return }
         isCapturingScreenshot = true
         screenshotCaptureError = nil
-        screenshotPermissionRequired = false
         let sessionID = activeSessionID
         let pendingCapture = initialSelectedCaptureTask
         let pendingCollection = screenshotCollectionTask
@@ -296,7 +294,6 @@ final class ActivationStore: ObservableObject {
                     self.completeScreenshotCapture()
                 }
             } catch {
-                self.screenshotPermissionRequired = error is ScreenshotCaptureError
                 self.screenshotCaptureError = error.localizedDescription
                 self.completeScreenshotCapture()
             }
