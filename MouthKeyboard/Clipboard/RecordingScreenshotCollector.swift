@@ -147,6 +147,22 @@ final class RecordingScreenshotCollector {
         onChange(0, false)
     }
 
+    /// Flush immediately on capture completion / before finishing, rather than
+    /// losing a just-copied screenshot between the 250 ms polling ticks.
+    func collectPendingClipboardChange() {
+        guard isRunning else { return }
+        poll()
+    }
+
+    /// Explicit button captures still queue when passive clipboard watching is off.
+    func collectExplicitCapture(since baselineChangeCount: Int) {
+        guard clipboard.changeCount != baselineChangeCount else { return }
+        lastSeenChangeCount = clipboard.changeCount
+        for attachment in clipboard.readCollectableAttachments() {
+            process(attachment)
+        }
+    }
+
     private func poll() {
         let currentChangeCount = clipboard.changeCount
         guard currentChangeCount != lastSeenChangeCount else { return }

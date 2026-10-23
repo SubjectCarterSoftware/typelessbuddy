@@ -11,6 +11,7 @@ extension KeyboardShortcuts.Name {
     static let activateTertiary = Self("activateTertiary")
     static let stopSessionAlt = Self("stopSessionAlt")
     static let stopSessionTertiary = Self("stopSessionTertiary")
+    static let captureScreenshot = Self("captureScreenshot")
 }
 
 enum HoldBindingSlot {
@@ -170,6 +171,45 @@ final class HotkeyService {
     private var lastHandledKeypressTime: CFAbsoluteTime = 0
     private var isHoldKeyDown = false
     private var hasActiveHoldSession = false
+    private var screenshotRecordingActive = false
+    private var screenshotShortcutSuspended = false
+    var onScreenshot: () -> Void = {}
+    // Injection keeps the lifecycle testable without registering real hotkeys.
+    var setScreenshotShortcutEnabled: (Bool) -> Void = { enabled in
+        if enabled {
+            KeyboardShortcuts.enable(.captureScreenshot)
+        } else {
+            KeyboardShortcuts.disable(.captureScreenshot)
+        }
+    }
+
+    func updateScreenshotShortcut(isRecording: Bool) {
+        screenshotRecordingActive = isRecording
+        refreshScreenshotShortcut()
+    }
+
+    func suspendScreenshotShortcut(_ suspended: Bool) {
+        screenshotShortcutSuspended = suspended
+        refreshScreenshotShortcut()
+    }
+
+    func refreshScreenshotShortcut() {
+        setScreenshotShortcutEnabled(Self.screenshotShortcutShouldBeEnabled(
+            isListening: isListening,
+            isRecording: screenshotRecordingActive,
+            isSuspended: screenshotShortcutSuspended
+        ))
+    }
+
+    static func screenshotShortcutShouldBeEnabled(isListening: Bool, isRecording: Bool, isSuspended: Bool) -> Bool {
+        isListening && isRecording && !isSuspended
+    }
+
+    func handleScreenshotKeyDown() {
+        guard isListening, screenshotRecordingActive, !screenshotShortcutSuspended,
+              currentState() == .recording else { return }
+        onScreenshot()
+    }
 
     init(
         minimumActivationInterval: CFAbsoluteTime = 0.35,
@@ -388,10 +428,17 @@ final class HotkeyService {
                 }
             }
 
+            KeyboardShortcuts.onKeyDown(for: .captureScreenshot) { [weak self] in
+                Task { @MainActor [weak self] in
+                    self?.handleScreenshotKeyDown()
+                }
+            }
+
             isListening = true
         }
 
         configureHoldTarget()
+        updateScreenshotShortcut(isRecording: currentState() == .recording)
         configureMouseBindings()
         _ = holdMonitor.start()
         _ = mouseMonitor.start()
@@ -436,6 +483,8 @@ final class HotkeyService {
     }
 
     func stop() {
+        screenshotRecordingActive = false
+        setScreenshotShortcutEnabled(false)
         KeyboardShortcuts.disable(.activate, .activateAlt, .activateTertiary)
         KeyboardShortcuts.disable(.stopSession, .stopSessionAlt, .stopSessionTertiary)
         KeyboardShortcuts.disable(.cancelSession)

@@ -197,17 +197,17 @@ struct RecordingPillView: View {
     var screenshotsIncludeImages: Bool = true
     var onFinish: (() -> Void)?
     var onCancel: (() -> Void)?
-    var onNoteAction: (() -> Void)?
     var onSuccessClose: (() -> Void)?
     var onSuccessCopy: (() -> Void)?
     var onSuccessAppend: (() -> Void)?
     var onScreenshotRemoveLast: (() -> Void)?
     var onScreenshotClearAll: (() -> Void)?
+    var onScreenshotCapture: (() -> Void)?
+    var isCapturingScreenshot: Bool = false
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private static let pillBackground = Color(red: 0.11, green: 0.11, blue: 0.13)
-    private static let noteActionPurple = Color(red: 0.55, green: 0.18, blue: 0.79)
 
     private let barScales: [CGFloat]
 
@@ -227,12 +227,13 @@ struct RecordingPillView: View {
         screenshotsIncludeImages: Bool = true,
         onFinish: (() -> Void)? = nil,
         onCancel: (() -> Void)? = nil,
-        onNoteAction: (() -> Void)? = nil,
         onSuccessClose: (() -> Void)? = nil,
         onSuccessCopy: (() -> Void)? = nil,
         onSuccessAppend: (() -> Void)? = nil,
         onScreenshotRemoveLast: (() -> Void)? = nil,
-        onScreenshotClearAll: (() -> Void)? = nil
+        onScreenshotClearAll: (() -> Void)? = nil,
+        onScreenshotCapture: (() -> Void)? = nil,
+        isCapturingScreenshot: Bool = false
     ) {
         self.levelMonitor = levelMonitor
         self.recordingState = recordingState
@@ -248,12 +249,13 @@ struct RecordingPillView: View {
         self.screenshotsIncludeImages = screenshotsIncludeImages
         self.onFinish = onFinish
         self.onCancel = onCancel
-        self.onNoteAction = onNoteAction
         self.onSuccessClose = onSuccessClose
         self.onSuccessCopy = onSuccessCopy
         self.onSuccessAppend = onSuccessAppend
         self.onScreenshotRemoveLast = onScreenshotRemoveLast
         self.onScreenshotClearAll = onScreenshotClearAll
+        self.onScreenshotCapture = onScreenshotCapture
+        self.isCapturingScreenshot = isCapturingScreenshot
         barScales = (0..<7).map { _ in CGFloat.random(in: 0.55...1.0) }
     }
 
@@ -415,7 +417,7 @@ struct RecordingPillView: View {
             .frame(maxWidth: .infinity, alignment: .center)
 
             HStack(spacing: sideButtonGap) {
-                noteButton
+                screenshotCaptureButton
                 trailingCopyControl(configuration: .disabled)
             }
             .frame(width: rightLaneWidth, alignment: .trailing)
@@ -710,7 +712,7 @@ struct RecordingPillView: View {
                         .frame(maxWidth: .infinity, alignment: .center)
 
                     HStack(spacing: sideButtonGap) {
-                        noteButton
+                        screenshotCaptureButton
                         successCopyButton
                     }
                     .frame(width: laneWidth, alignment: .trailing)
@@ -800,19 +802,27 @@ struct RecordingPillView: View {
         .accessibilityIdentifier(isEnabled ? "pill.successAppend" : "pill.appendDisabled")
     }
 
-    private var noteButton: some View {
-        let effectiveState = successNoteSaveState ?? .disabledMissingConfiguration
-        let configuration = successNoteButtonConfiguration(for: effectiveState)
+    private var screenshotCaptureButton: some View {
+        let isEnabled = recordingState == .recording && !isCapturingScreenshot && !screenshotsFull
 
-        return Button(action: { onNoteAction?() }) {
-            successNoteButtonLabel(configuration: configuration)
-                .frame(width: Self.actionButtonFrame, height: Self.actionButtonFrame)
-                .contentShape(Circle())
+        return Button(action: { onScreenshotCapture?() }) {
+            ZStack {
+                Image(systemName: "circle.fill")
+                    .font(.system(size: Self.filledActionCircleSize, weight: .bold))
+                    .foregroundStyle(isEnabled ? Color.blue : Color(white: 0.36))
+
+                Image(systemName: "viewfinder")
+                    .font(.system(size: Self.overlayActionSymbolSize, weight: .semibold))
+                    .foregroundStyle(isEnabled ? Color(white: 0.95) : Color(white: 0.82))
+            }
+            .frame(width: Self.actionButtonFrame, height: Self.actionButtonFrame)
+            .contentShape(Circle())
         }
         .buttonStyle(.plain)
-        .disabled(!configuration.isEnabled)
-        .help(configuration.helpText)
-        .accessibilityIdentifier(configuration.accessibilityIdentifier)
+        .disabled(!isEnabled)
+        .help(recordingState != .recording ? "Screenshots are available while recording." : (screenshotsFull ? "Attachment queue is full." : "Take screenshot. Drag to capture; Escape to cancel."))
+        .accessibilityLabel("Screenshot")
+        .accessibilityIdentifier("pill.captureScreenshot")
     }
 
     private func trailingCopyControl(
@@ -838,130 +848,6 @@ struct RecordingPillView: View {
         .disabled(!configuration.isEnabled)
         .accessibilityIdentifier(configuration.accessibilityIdentifier)
         .frame(width: PillCopyControlConfiguration.slotWidth, height: PillCopyControlConfiguration.slotHeight)
-    }
-
-    private func successNoteButtonConfiguration(
-        for state: SuccessNoteSaveState
-    ) -> (
-        primarySymbolName: String,
-        secondarySymbolName: String?,
-        primarySymbolSize: CGFloat,
-        primarySymbolWeight: Font.Weight,
-        secondarySymbolSize: CGFloat,
-        secondarySymbolWeight: Font.Weight,
-        primaryColor: Color,
-        secondaryColor: Color,
-        isEnabled: Bool,
-        helpText: String,
-        accessibilityIdentifier: String
-    ) {
-        switch state {
-        case .available:
-            return (
-                primarySymbolName: "circle.fill",
-                secondarySymbolName: "document.fill",
-                primarySymbolSize: Self.filledActionCircleSize,
-                primarySymbolWeight: .bold,
-                secondarySymbolSize: 10,
-                secondarySymbolWeight: .semibold,
-                primaryColor: Self.noteActionPurple,
-                secondaryColor: Color(white: 0.95),
-                isEnabled: true,
-                helpText: "Save this result as a note.",
-                accessibilityIdentifier: "pill.note"
-            )
-        case .queued:
-            return (
-                primarySymbolName: "ellipsis.circle.fill",
-                secondarySymbolName: nil,
-                primarySymbolSize: Self.actionButtonSymbolSize,
-                primarySymbolWeight: .bold,
-                secondarySymbolSize: 0,
-                secondarySymbolWeight: .regular,
-                primaryColor: Self.noteActionPurple,
-                secondaryColor: Color(white: 0.9),
-                isEnabled: false,
-                helpText: "This result is queued to be saved as a note.",
-                accessibilityIdentifier: "pill.noteQueued"
-            )
-        case .saving:
-            return (
-                primarySymbolName: "ellipsis.circle.fill",
-                secondarySymbolName: nil,
-                primarySymbolSize: Self.actionButtonSymbolSize,
-                primarySymbolWeight: .bold,
-                secondarySymbolSize: 0,
-                secondarySymbolWeight: .regular,
-                primaryColor: Self.noteActionPurple,
-                secondaryColor: Color(white: 0.9),
-                isEnabled: false,
-                helpText: "Saving note…",
-                accessibilityIdentifier: "pill.noteSaving"
-            )
-        case .saved:
-            return (
-                primarySymbolName: "circle.fill",
-                secondarySymbolName: "document.fill",
-                primarySymbolSize: Self.filledActionCircleSize,
-                primarySymbolWeight: .bold,
-                secondarySymbolSize: 10,
-                secondarySymbolWeight: .semibold,
-                primaryColor: Color(white: 0.36),
-                secondaryColor: Color(white: 0.82),
-                isEnabled: false,
-                helpText: "This result has already been saved as a note.",
-                accessibilityIdentifier: "pill.noteSaved"
-            )
-        case .disabledMissingConfiguration:
-            return (
-                primarySymbolName: "circle.fill",
-                secondarySymbolName: "document.fill",
-                primarySymbolSize: Self.filledActionCircleSize,
-                primarySymbolWeight: .bold,
-                secondarySymbolSize: 10,
-                secondarySymbolWeight: .semibold,
-                primaryColor: Color(white: 0.36),
-                secondaryColor: Color(white: 0.82),
-                isEnabled: false,
-                helpText: "Configure a note destination in Settings to enable note saving.",
-                accessibilityIdentifier: "pill.noteDisabled"
-            )
-        }
-    }
-
-    @ViewBuilder
-    private func successNoteButtonLabel(
-        configuration: (
-            primarySymbolName: String,
-            secondarySymbolName: String?,
-            primarySymbolSize: CGFloat,
-            primarySymbolWeight: Font.Weight,
-            secondarySymbolSize: CGFloat,
-            secondarySymbolWeight: Font.Weight,
-            primaryColor: Color,
-            secondaryColor: Color,
-            isEnabled: Bool,
-            helpText: String,
-            accessibilityIdentifier: String
-        )
-    ) -> some View {
-        if let secondarySymbolName = configuration.secondarySymbolName {
-            ZStack {
-                Image(systemName: configuration.primarySymbolName)
-                    .font(.system(size: configuration.primarySymbolSize, weight: configuration.primarySymbolWeight))
-                    .foregroundStyle(configuration.primaryColor)
-
-                Image(systemName: secondarySymbolName)
-                    .font(.system(size: configuration.secondarySymbolSize, weight: configuration.secondarySymbolWeight))
-                    .foregroundStyle(configuration.secondaryColor)
-                    .offset(y: 0.5)
-            }
-        } else {
-            Image(systemName: configuration.primarySymbolName)
-                .font(.system(size: configuration.primarySymbolSize, weight: configuration.primarySymbolWeight))
-                .symbolRenderingMode(.palette)
-                .foregroundStyle(Color(white: 0.9), configuration.primaryColor)
-        }
     }
 
     private func recoveryContent(feedback _: RecordingState.RecoveryFeedback) -> some View {

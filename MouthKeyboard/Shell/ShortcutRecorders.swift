@@ -102,6 +102,7 @@ struct ShortcutRecorderField: View {
 @MainActor
 private enum ShortcutRecorderRuntime {
     static func disableManagedShortcuts() {
+        HotkeyService.shared.suspendScreenshotShortcut(true)
         KeyboardShortcuts.disable(.activate, .activateAlt, .activateTertiary)
         KeyboardShortcuts.disable(.stopSession, .stopSessionAlt, .stopSessionTertiary)
         KeyboardShortcuts.disable(.cancelSession)
@@ -113,6 +114,96 @@ private enum ShortcutRecorderRuntime {
         KeyboardShortcuts.enable(.stopSession, .stopSessionAlt, .stopSessionTertiary)
         KeyboardShortcuts.enable(.cancelSession)
         HotkeyService.shared.setMouseBindingsEnabled(true)
+        HotkeyService.shared.suspendScreenshotShortcut(false)
+    }
+}
+
+/// Unlike global start/stop shortcuts, this binding may be a plain letter or
+/// function key: it is registered only for an active voice recording.
+struct ScreenshotShortcutRecorder: View {
+    @ObservedObject var preferences: ShellPreferences
+    var onShortcutChanged: () -> Void = {}
+    @State private var isRecording = false
+    @State private var keyMonitor: Any?
+    @State private var cancelMonitor: Any?
+    @State private var validationMessage: String?
+    @State private var changeNonce = 0
+
+    private var shortcut: KeyboardShortcuts.Shortcut? {
+        _ = changeNonce
+        return KeyboardShortcuts.getShortcut(for: .captureScreenshot)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            ShortcutRecorderField(
+                displayText: shortcut?.description ?? "Click to set",
+                isRecording: isRecording,
+                isNonDefault: shortcut != nil,
+                isEmpty: shortcut == nil,
+                accessibilityID: "setupWindow.captureScreenshot.recorder",
+                recordingPrompt: "Press key or combo",
+                onClear: {
+                    KeyboardShortcuts.setShortcut(nil, for: .captureScreenshot)
+                    changed()
+                },
+                onStartRecording: startRecording
+            )
+            if let validationMessage {
+                Text(validationMessage)
+                    .font(.caption)
+                    .foregroundStyle(.orange)
+            }
+        }
+        .onDisappear { finishRecording() }
+    }
+
+    private func startRecording() {
+        guard !isRecording else { return }
+        isRecording = true
+        validationMessage = nil
+        ShortcutRecorderRuntime.disableManagedShortcuts()
+        keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+            if event.keyCode == 53 {
+                finishRecording()
+                return nil
+            }
+            guard !event.isARepeat, let candidate = KeyboardShortcuts.Shortcut(event: event) else { return nil }
+            guard !ShortcutBindingPolicy.screenshotShortcutConflicts(
+                candidate, snapshot: .current(preferences: preferences)
+            ) else {
+                validationMessage = "Already used by a recording control. Choose another key."
+                return nil
+            }
+            KeyboardShortcuts.setShortcut(candidate, for: .captureScreenshot)
+            // setShortcut registers immediately; remove it again until recording
+            // resumes. No unmodified key may remain grabbed in Settings.
+            HotkeyService.shared.refreshScreenshotShortcut()
+            changed()
+            finishRecording()
+            return nil
+        }
+        cancelMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { event in
+            finishRecording()
+            return event
+        }
+    }
+
+    private func changed() {
+        changeNonce &+= 1
+        validationMessage = nil
+        onShortcutChanged()
+        HotkeyService.shared.refreshScreenshotShortcut()
+    }
+
+    private func finishRecording() {
+        guard isRecording else { return }
+        if let keyMonitor { NSEvent.removeMonitor(keyMonitor) }
+        if let cancelMonitor { NSEvent.removeMonitor(cancelMonitor) }
+        keyMonitor = nil
+        cancelMonitor = nil
+        isRecording = false
+        ShortcutRecorderRuntime.enableManagedShortcuts()
     }
 }
 

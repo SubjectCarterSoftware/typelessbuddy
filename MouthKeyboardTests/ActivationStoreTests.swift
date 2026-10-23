@@ -6,6 +6,121 @@ import XCTest
 
 @MainActor
 final class ActivationStoreTests: XCTestCase {
+    func testNativeScreenshotIsRecordingOnlyAndRepeatedPressesAreIgnored() async {
+        let capture = StubNativeScreenshotService()
+        let store = makeStore(permissionsAuthorized: true, nativeScreenshotService: capture)
+        store.captureScreenshot()
+        XCTAssertFalse(store.isCapturingScreenshot)
+        XCTAssertEqual(capture.startCount, 0)
+        store.arm()
+        store.captureScreenshot()
+        store.captureScreenshot()
+        await waitUntil { capture.startCount == 1 }
+        XCTAssertEqual(store.state, .recording)
+        XCTAssertTrue(store.isCapturingScreenshot)
+        capture.complete() // Escape / no clipboard change.
+        XCTAssertFalse(store.isCapturingScreenshot)
+        XCTAssertEqual(store.sessionScreenshotCount, 0)
+        store.captureScreenshot()
+        await waitUntil { capture.startCount == 2 }
+        store.stop()
+        XCTAssertFalse(store.isCapturingScreenshot)
+        XCTAssertGreaterThan(capture.cancelCount, 0)
+    }
+
+    func testNativeScreenshotQueuesImmediatelyBeforeFinishWithoutWaitingForPoll() async {
+        let capture = StubNativeScreenshotService()
+        let clipboard = ActivationStoreMockClipboard()
+        let sleeper = ManualSleeper()
+        let collector = RecordingScreenshotCollector(clipboard: clipboard, sleeper: sleeper)
+        let store = makeStore(permissionsAuthorized: true, clipboard: clipboard,
+                              screenshotCollector: collector, nativeScreenshotService: capture)
+        store.arm()
+        store.captureScreenshot()
+        await waitUntil { capture.startCount == 1 }
+        store.finish()
+        XCTAssertEqual(store.state, .recording, "Finish waits for native selection to complete or cancel")
+        clipboard.stubbedChangeCount += 1
+        clipboard.stubbedCollectableAttachments = [.image(Data([1, 2, 3]))]
+        capture.complete()
+        XCTAssertEqual(store.sessionScreenshotCount, 1)
+        XCTAssertEqual(store.state, .processing)
+        store.stop()
+    }
+
+    func testExplicitScreenshotsWorkWithoutEnablingPassiveClipboardCollection() async {
+        let preferences = ShellPreferences(userDefaults: UserDefaults(suiteName: UUID().uuidString)!)
+        preferences.collectScreenshotsWhileRecording = false
+        let capture = StubNativeScreenshotService()
+        let clipboard = ActivationStoreMockClipboard()
+        let collector = RecordingScreenshotCollector(clipboard: clipboard, sleeper: ManualSleeper())
+        let store = makeStore(permissionsAuthorized: true, clipboard: clipboard, preferences: preferences,
+                              screenshotCollector: collector, nativeScreenshotService: capture)
+        store.arm()
+        for index in 1...2 {
+            store.captureScreenshot()
+            await waitUntil { capture.startCount == index }
+            clipboard.stubbedChangeCount += 1
+            clipboard.stubbedCollectableAttachments = [.image(Data([UInt8(index)]))]
+            capture.complete()
+            XCTAssertEqual(store.sessionScreenshotCount, index)
+            XCTAssertFalse(collector.isRunning)
+        }
+        store.stop()
+    }
+
+    func testScreenshotPermissionDenialKeepsDictationAvailableAndOffersRecovery() async {
+        let capture = StubNativeScreenshotService()
+        capture.launchError = ScreenshotCaptureError.screenRecordingPermissionRequired
+        let store = makeStore(permissionsAuthorized: true, nativeScreenshotService: capture)
+        store.arm()
+        store.captureScreenshot()
+        await waitUntil { store.screenshotCaptureError != nil }
+        XCTAssertEqual(store.state, .recording)
+        XCTAssertFalse(store.isCapturingScreenshot)
+        XCTAssertTrue(store.screenshotPermissionRequired)
+        XCTAssertEqual(store.sessionScreenshotCount, 0)
+        capture.launchError = nil
+        store.captureScreenshot()
+        await waitUntil { capture.startCount == 2 }
+        XCTAssertFalse(store.screenshotPermissionRequired)
+        capture.complete()
+        store.stop()
+    }
+
+    func testNativeScreenshotLaunchFailureKeepsRecordingAndAllowsRetry() async {
+        let capture = StubNativeScreenshotService()
+        capture.launchError = CocoaError(.executableNotLoadable)
+        let store = makeStore(permissionsAuthorized: true, nativeScreenshotService: capture)
+        store.arm()
+        store.captureScreenshot()
+        await waitUntil { store.screenshotCaptureError != nil }
+        XCTAssertEqual(store.state, .recording)
+        XCTAssertFalse(store.isCapturingScreenshot)
+        capture.launchError = nil
+        store.captureScreenshot()
+        await waitUntil { capture.startCount == 2 }
+        XCTAssertNil(store.screenshotCaptureError)
+        store.stop()
+    }
+
+    func testCancelledSessionIgnoresLateNativeScreenshotCompletion() async {
+        let capture = StubNativeScreenshotService()
+        let clipboard = ActivationStoreMockClipboard()
+        let store = makeStore(permissionsAuthorized: true, clipboard: clipboard, nativeScreenshotService: capture)
+        store.arm()
+        store.captureScreenshot()
+        await waitUntil { capture.startCount == 1 }
+        let lateCompletion = capture.completion
+        store.stop()
+        clipboard.stubbedChangeCount += 1
+        clipboard.stubbedCollectableAttachments = [.image(Data([3]))]
+        lateCompletion?()
+        XCTAssertEqual(store.state, .idle)
+        XCTAssertEqual(store.sessionScreenshotCount, 0)
+        XCTAssertFalse(store.isCapturingScreenshot)
+    }
+
     func testInitialStateIsIdle() {
         let store = makeStore(permissionsAuthorized: true)
 
@@ -2566,7 +2681,8 @@ final class ActivationStoreTests: XCTestCase {
         sleeper: (any Sleeping)? = nil,
         resetSessionMonitoring: (@MainActor () -> Void)? = nil,
         preferences: ShellPreferences? = nil,
-        screenshotCollector: RecordingScreenshotCollector? = nil
+        screenshotCollector: RecordingScreenshotCollector? = nil,
+        nativeScreenshotService: (any NativeScreenshotCapturing)? = nil
     ) -> ActivationStore {
         let suiteName = "ActivationStoreTests.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suiteName) ?? .standard
@@ -2591,7 +2707,8 @@ final class ActivationStoreTests: XCTestCase {
             dateProvider: dateProvider ?? { Date() },
             sleeper: sleeper ?? SystemSleeper(),
             resetSessionMonitoring: resetSessionMonitoring ?? {},
-            screenshotCollector: screenshotCollector
+            screenshotCollector: screenshotCollector,
+            nativeScreenshotService: nativeScreenshotService ?? StubNativeScreenshotService()
         )
         // Silence real system sounds during the suite. Tests that assert on sound
         // playback override `store.soundPlayer` with their own counting player.

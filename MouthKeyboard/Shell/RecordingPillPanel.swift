@@ -462,14 +462,29 @@ private struct RecordingPillViewWrapper: View {
                 screenshotsIncludeImages: activationStore.sessionAttachmentsIncludeImages,
                 onFinish: { activationStore.finish() },
                 onCancel: { activationStore.cancelCurrentSession() },
-                onNoteAction: { activationStore.requestCurrentSessionResultAsNote() },
                 onSuccessClose: { activationStore.dismissCurrentSuccess() },
                 onSuccessCopy: { activationStore.copyCurrentSuccessResult() },
                 onSuccessAppend: { activationStore.appendFromSuccess() },
                 onScreenshotRemoveLast: { activationStore.removeLastCollectedAttachment() },
-                onScreenshotClearAll: { activationStore.clearCollectedAttachments() }
+                onScreenshotClearAll: { activationStore.clearCollectedAttachments() },
+                onScreenshotCapture: { activationStore.captureScreenshot() },
+                isCapturingScreenshot: activationStore.isCapturingScreenshot
             )
         }
         .frame(maxHeight: .infinity, alignment: .bottom)
+        .alert("Screenshot unavailable", isPresented: Binding(
+            get: { activationStore.screenshotCaptureError != nil },
+            set: { if !$0 { activationStore.screenshotCaptureError = nil } }
+        )) {
+            if activationStore.screenshotPermissionRequired {
+                Button("Open System Settings") {
+                    activationStore.screenshotCaptureError = nil
+                    ScreenshotPermissionService.openSettings()
+                }
+            }
+            Button("OK") { activationStore.screenshotCaptureError = nil }
+        } message: {
+            Text(activationStore.screenshotCaptureError ?? "")
+        }
     }
 }

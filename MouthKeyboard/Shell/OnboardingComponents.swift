@@ -4,6 +4,69 @@ import KeyboardShortcuts
 import SwiftUI
 import UniformTypeIdentifiers
 
+/// Optional screenshot access is independent of the permissions for dictation.
+/// Reading status never prompts; only the user's Allow action requests access.
+struct ScreenshotPermissionControls: View {
+    var compact = false
+    @State private var isAuthorized = false
+    private let permission = ScreenshotPermissionService.live
+
+    var body: some View {
+        Group {
+            if compact {
+                if isAuthorized {
+                    Image(systemName: "checkmark.circle.fill")
+                        .foregroundStyle(.green)
+                        .accessibilityLabel("Screenshot access granted")
+                        .help("Screenshot access granted")
+                } else {
+                    Button(action: allowAccess) {
+                        Image(systemName: "lock.circle.fill")
+                            .foregroundStyle(.orange)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Allow screenshot access")
+                    .help("Allow screenshot access")
+                }
+            } else {
+                VStack(alignment: .leading, spacing: 10) {
+                    Label(
+                        isAuthorized ? "Screen Recording allowed" : "Screen Recording needed",
+                        systemImage: isAuthorized ? "checkmark.circle.fill" : "lock.shield"
+                    )
+                    .font(.callout.weight(.medium))
+                    .foregroundStyle(isAuthorized ? Color.green : Color.primary)
+
+                    Text("Used only when you trigger Screenshot.")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+
+                    if !isAuthorized {
+                        Button("Allow Screenshot Access", action: allowAccess)
+                            .buttonStyle(.bordered)
+                            .accessibilityIdentifier("screenshot.allowAccess")
+
+                        Text("Enable Mouth Keyboard in Privacy & Security → Screen & System Audio Recording. Reopen if asked.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+            }
+        }
+        .onAppear { isAuthorized = permission.isAuthorized() }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            isAuthorized = permission.isAuthorized()
+        }
+    }
+
+    private func allowAccess() {
+        isAuthorized = permission.isAuthorized() || permission.requestAccess()
+        if !isAuthorized { ScreenshotPermissionService.openSettings() }
+    }
+}
+
 enum OnboardingBadgeTone {
     case neutral
     case success

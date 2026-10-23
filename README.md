@@ -48,6 +48,12 @@ Use your shortcut, speak, and release. Mouth Keyboard transcribes locally and se
 
 Say "buddy" anywhere in the message when you want the assistant to rewrite or refine the transcript before output.
 
+While recording, click the Screenshot button to capture a screen region with the native macOS crosshair. Drag and release to copy and queue one screenshot, or press Escape to cancel. Voice recording continues during selection. Set **Take screenshot** in **Settings → Hotkeys** to use a single key or a key combination; the shortcut is active only during recording and is unassigned by default. If you finish recording during selection, the app waits for the capture or cancellation before processing your transcript.
+
+First-launch setup includes an optional **Screenshots While You Speak** step after recording shortcuts. Set a screenshot key there, or choose **Skip for Now** and use the Screenshot button.
+
+Capturing screenshots requires separate macOS Screen Recording permission. The screenshot onboarding step and Settings → Hotkeys provide **Allow Screenshot Access**. Enable Mouth Keyboard in Privacy & Security → Screen & System Audio Recording, and reopen the app if macOS asks. This permission is optional for voice dictation.
+
 ## Privacy
 
 - Audio is captured only while you are recording.

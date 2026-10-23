@@ -444,6 +444,15 @@ extension SetupWindowView {
                 KeyboardShortcutsRow(
                     preferences: preferences
                 )
+                SetupFieldRow(title: "Take screenshot") {
+                    HStack(spacing: 10) {
+                        ScreenshotShortcutRecorder(
+                            preferences: preferences,
+                            onShortcutChanged: onTapShortcutChanged
+                        )
+                        ScreenshotPermissionControls(compact: true)
+                    }
+                }
             }
         }
     }

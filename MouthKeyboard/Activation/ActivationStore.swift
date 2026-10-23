@@ -56,6 +56,9 @@ final class ActivationStore: ObservableObject {
     // collector and its counts). Names kept as "screenshot" since the pill's
     // wiring already uses them; they now count all attachments.
     @Published private(set) var sessionScreenshotCount = 0
+    @Published private(set) var isCapturingScreenshot = false
+    @Published var screenshotCaptureError: String?
+    @Published private(set) var screenshotPermissionRequired = false
     @Published private(set) var sessionScreenshotsFull = false
     /// Incremented (never reset mid-session) each time a duplicate copy is
     /// seen, so the pill can trigger a one-shot shake animation off the change.
@@ -84,6 +87,9 @@ final class ActivationStore: ObservableObject {
     let historyCaptureService: any HistoryCapturing
     private let clipboardService: ClipboardService
     private let screenshotCollector: RecordingScreenshotCollector
+    private let nativeScreenshotService: any NativeScreenshotCapturing
+    private var nativeScreenshotTask: Task<Void, Never>?
+    private var finishAfterScreenshot = false
     private let pasteService: any PasteServicing
     private let dateProvider: () -> Date
     private let sleeper: any Sleeping
@@ -211,7 +217,8 @@ final class ActivationStore: ObservableObject {
         dateProvider: @escaping () -> Date = { Date() },
         sleeper: any Sleeping = SystemSleeper(),
         resetSessionMonitoring: @escaping @MainActor () -> Void = {},
-        screenshotCollector: RecordingScreenshotCollector? = nil
+        screenshotCollector: RecordingScreenshotCollector? = nil,
+        nativeScreenshotService: (any NativeScreenshotCapturing)? = nil
     ) {
         self.preferences = preferences
         self.readinessProvider = readinessProvider
@@ -227,6 +234,7 @@ final class ActivationStore: ObservableObject {
         self.dateProvider = dateProvider
         self.sleeper = sleeper
         self.resetSessionMonitoring = resetSessionMonitoring
+        self.nativeScreenshotService = nativeScreenshotService ?? NativeScreenshotService()
         self.screenshotCollector = screenshotCollector ?? RecordingScreenshotCollector(
             clipboard: clipboardService,
             sleeper: sleeper
@@ -260,6 +268,48 @@ final class ActivationStore: ObservableObject {
     }
 
     // MARK: - Public API
+
+    func captureScreenshot() {
+        guard state == .recording, !isCapturingScreenshot, !sessionScreenshotsFull else { return }
+        isCapturingScreenshot = true
+        screenshotCaptureError = nil
+        screenshotPermissionRequired = false
+        let sessionID = activeSessionID
+        let pendingCapture = initialSelectedCaptureTask
+        let pendingCollection = screenshotCollectionTask
+        nativeScreenshotTask = Task { [weak self] in
+            // The initial Cmd+C / clipboard restore must finish before native
+            // capture, otherwise it could overwrite the new screenshot.
+            _ = await pendingCapture?.value
+            await pendingCollection?.value
+            guard let self, !Task.isCancelled,
+                  self.isCurrentSession(sessionID), self.state == .recording else { return }
+            let clipboardBaseline = self.clipboardService.changeCount
+            do {
+                try self.nativeScreenshotService.start { [weak self] in
+                    guard let self, self.isCurrentSession(sessionID) else { return }
+                    if self.screenshotCollector.isRunning {
+                        self.screenshotCollector.collectPendingClipboardChange()
+                    } else {
+                        self.screenshotCollector.collectExplicitCapture(since: clipboardBaseline)
+                    }
+                    self.completeScreenshotCapture()
+                }
+            } catch {
+                self.screenshotPermissionRequired = error is ScreenshotCaptureError
+                self.screenshotCaptureError = error.localizedDescription
+                self.completeScreenshotCapture()
+            }
+        }
+    }
+
+    private func completeScreenshotCapture() {
+        isCapturingScreenshot = false
+        nativeScreenshotTask = nil
+        let shouldFinish = finishAfterScreenshot
+        finishAfterScreenshot = false
+        if shouldFinish { finish() }
+    }
 
     func arm() {
         guard state != .recording else { return }
@@ -505,6 +555,13 @@ final class ActivationStore: ObservableObject {
     /// Finish recording: stops capture and runs the transcription -> clipboard -> dismiss flow.
     func finish() {
         guard state == .recording else { return }
+        // Finish after selection (or Escape), so a screenshot in progress is
+        // included before transcription starts writing to the clipboard.
+        if isCapturingScreenshot {
+            finishAfterScreenshot = true
+            return
+        }
+        screenshotCollector.collectPendingClipboardChange()
         // Stop collecting before anything else — in particular before
         // `state = .processing`, which precedes the final `captureSelectedContent()`
         // Cmd+C in `transcribeForSession`. That Cmd+C (and its clipboard restore)
@@ -1049,6 +1106,12 @@ final class ActivationStore: ObservableObject {
     /// attachments and pill count — survive the restart (decision 6).
     @discardableResult
     private func invalidateActiveSession(stoppingAttachments: Bool = true) -> [CollectedAttachment] {
+        nativeScreenshotTask?.cancel()
+        nativeScreenshotTask = nil
+        nativeScreenshotService.cancel()
+        isCapturingScreenshot = false
+        finishAfterScreenshot = false
+        screenshotCaptureError = nil
         requestsPasteOnCompletion = false
         sessionClipboardSnapshot = nil
         successNoteSaveState = nil
@@ -1185,6 +1248,7 @@ final class ActivationStore: ObservableObject {
     /// Clears collector/pill state ahead of a new recording. Not used by
     /// `restartCurrentSession`, which keeps the collector running.
     private func resetScreenshotState() {
+        screenshotCaptureError = nil
         screenshotCollectionTask?.cancel()
         screenshotCollectionTask = nil
         screenshotCollector.reset()

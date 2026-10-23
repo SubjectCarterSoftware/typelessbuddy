@@ -25,7 +25,7 @@ extension SetupWindowView {
         switch step {
         case .microphone:
             return isMicrophoneAuthorized
-        case .pillPosition, .vocabularyPacks, .saving:
+        case .pillPosition, .vocabularyPacks, .saving, .screenshots:
             return true
         case .accessibility:
             return isAccessibilityAuthorized
@@ -104,7 +104,7 @@ extension SetupWindowView {
         switch onboardingStep {
         case .microphone:
             return isMicrophoneAuthorized
-        case .pillPosition, .vocabularyPacks, .saving:
+        case .pillPosition, .vocabularyPacks, .saving, .screenshots:
             return true
         case .accessibility:
             return isAccessibilityAuthorized
@@ -120,6 +120,8 @@ extension SetupWindowView {
             onboardingMicrophoneStep
         case .shortcuts:
             onboardingShortcutsStep
+        case .screenshots:
+            onboardingScreenshotsStep
         case .pillPosition:
             onboardingPillPositionStep
         case .accessibility:
@@ -255,6 +257,55 @@ extension SetupWindowView {
             }
         }
         .zIndex(isMicPriorityPickerMenuOpen ? 20 : 0)
+    }
+
+    var onboardingScreenshotsStep: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Label("Click Screenshot, drag a region, and release. Escape cancels.", systemImage: "viewfinder")
+                .font(.callout)
+                .foregroundStyle(.secondary)
+
+            HStack(alignment: .top, spacing: 16) {
+                OnboardingFeatureCard(
+                    systemImage: "lock.shield",
+                    title: "Screen access"
+                ) {
+                    ScreenshotPermissionControls()
+                }
+
+                OnboardingFeatureCard(
+                    systemImage: "keyboard",
+                    title: "Shortcut",
+                    badgeTitle: "Optional"
+                ) {
+                    VStack(alignment: .leading, spacing: 12) {
+                        Text("Use a single key or a key combination.")
+                            .font(.callout)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                        ScreenshotShortcutRecorder(
+                            preferences: preferences,
+                            onShortcutChanged: onTapShortcutChanged
+                        )
+                        Text("Active only while recording. Leave blank to use the Screenshot button.")
+                            .font(.callout)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+            }
+            .fixedSize(horizontal: false, vertical: true)
+        }
+        .accessibilityIdentifier("onboarding.screenshots")
+    }
+
+    var onboardingContinueTitle: String {
+        _ = keyboardShortcutChangeNonce
+        if onboardingStep == .screenshots,
+           KeyboardShortcuts.getShortcut(for: .captureScreenshot) == nil {
+            return "Skip for Now"
+        }
+        return onboardingStep.continueTitle
     }
 
     var onboardingShortcutsStep: some View {
@@ -628,7 +679,7 @@ extension SetupWindowView {
                 }
                 .foregroundStyle(.red)
 
-                Button(onboardingStep.continueTitle) {
+                Button(onboardingContinueTitle) {
                     advanceOnboarding()
                 }
                 .buttonStyle(.borderedProminent)

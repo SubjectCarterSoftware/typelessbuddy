@@ -132,10 +132,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         // Observe ActivationStore state to drive audio capture and menu bar icon.
         // Keep delivery on the current actor so recording startup does not pay
         // an extra main-queue hop before audio capture begins.
+        hotkeyService.onScreenshot = { [weak self] in self?.activationStore.captureScreenshot() }
         stateObservation = activationStore.$state
             .dropFirst()
             .sink { [weak self] newState in
                 guard let self else { return }
+                self.hotkeyService.updateScreenshotShortcut(isRecording: newState == .recording)
                 switch newState {
                 case .recording:
                     self.onRecordingStarted()

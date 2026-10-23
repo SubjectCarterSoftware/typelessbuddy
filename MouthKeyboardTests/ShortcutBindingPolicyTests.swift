@@ -8,7 +8,7 @@ final class ShortcutBindingPolicyTests: XCTestCase {
     private static let managedShortcutNames: [KeyboardShortcuts.Name] = [
         .activate, .activateAlt, .activateTertiary,
         .stopSession, .stopSessionAlt, .stopSessionTertiary,
-        .cancelSession
+        .cancelSession, .captureScreenshot
     ]
 
     private var shortcutSnapshot: [KeyboardShortcuts.Name: KeyboardShortcuts.Shortcut?] = [:]
@@ -29,6 +29,32 @@ final class ShortcutBindingPolicyTests: XCTestCase {
         }
         shortcutSnapshot.removeAll()
         super.tearDown()
+    }
+
+    func testScreenshotAllowsSingleKeyAndCombinationButRejectsRecordingControls() {
+        let preferences = ShellPreferences(userDefaults: UserDefaults(suiteName: UUID().uuidString)!)
+        let snapshot = ShortcutBindingSnapshot.current(preferences: preferences)
+        for candidate in [KeyboardShortcuts.Shortcut(.s), KeyboardShortcuts.Shortcut(.s, modifiers: [.option])] {
+            XCTAssertFalse(ShortcutBindingPolicy.screenshotShortcutConflicts(candidate, snapshot: snapshot))
+        }
+        XCTAssertTrue(ShortcutBindingPolicy.screenshotShortcutConflicts(
+            KeyboardShortcuts.Shortcut(.v, modifiers: [.control]), snapshot: snapshot
+        ))
+        XCTAssertTrue(ShortcutBindingPolicy.screenshotShortcutConflicts(
+            KeyboardShortcuts.Shortcut(.v, modifiers: [.control, .shift]), snapshot: snapshot
+        ))
+        if let hold = snapshot.primaryHoldShortcut {
+            XCTAssertTrue(ShortcutBindingPolicy.screenshotShortcutConflicts(hold, snapshot: snapshot))
+        }
+    }
+
+    func testRecordingControlsRejectAssignedScreenshotKey() {
+        let preferences = ShellPreferences(userDefaults: UserDefaults(suiteName: UUID().uuidString)!)
+        let candidate = KeyboardShortcuts.Shortcut(.s)
+        KeyboardShortcuts.setShortcut(candidate, for: .captureScreenshot)
+        let snapshot = ShortcutBindingSnapshot.current(preferences: preferences)
+        XCTAssertTrue(ShortcutBindingPolicy.tapShortcutConflictsWithHold(candidate, snapshot: snapshot))
+        XCTAssertTrue(ShortcutBindingPolicy.holdShortcutConflicts(candidate, slot: .primary, snapshot: snapshot))
     }
 
     func testTapShortcutMayOverlapOtherTapShortcuts() {

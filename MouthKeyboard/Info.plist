@@ -26,6 +26,8 @@
 	<true/>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Mouth Keyboard records your voice when you activate dictation with the configured hotkey. Audio is processed locally and never leaves your device.</string>
+	<key>NSScreenCaptureUsageDescription</key>
+	<string>Mouth Keyboard captures a screen region only when you click Screenshot or press your screenshot shortcut, so it can collect the image with your dictation.</string>
 	<key>NSAccessibilityUsageDescription</key>
 	<string>Mouth Keyboard monitors the keyboard shortcut you configure so it can start recording when you activate it. No other input is read or stored.</string>
 	<key>NSPrincipalClass</key>

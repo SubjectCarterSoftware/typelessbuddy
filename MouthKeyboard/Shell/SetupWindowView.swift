@@ -89,15 +89,15 @@ enum SetupWindowMode: Equatable {
 enum OnboardingStep: String, CaseIterable, Identifiable {
     // Order drives the onboarding flow (via CaseIterable): permissions first
     // (microphone → accessibility), then preferences (pill position,
-    // vocabulary, transcripts & notes), then shortcuts — second-to-last so
-    // the keybind quick-test can gate on model readiness — then the
-    // Try It Out payoff.
+    // vocabulary, transcripts & notes), then recording shortcuts and optional
+    // screenshot setup, followed by the Try It Out payoff.
     case microphone
     case accessibility
     case pillPosition
     case vocabularyPacks
     case saving
     case shortcuts
+    case screenshots
     case speechEngine
 
     var id: String {
@@ -110,6 +110,8 @@ enum OnboardingStep: String, CaseIterable, Identifiable {
             return "Microphone Access"
         case .shortcuts:
             return "Keyboard Shortcuts"
+        case .screenshots:
+            return "Screenshots While You Speak"
         case .pillPosition:
             return "Pill Position"
         case .accessibility:
@@ -129,6 +131,8 @@ enum OnboardingStep: String, CaseIterable, Identifiable {
             return "Grant microphone access first, then choose the input device Mouth Keyboard should use."
         case .shortcuts:
             return "Set your shortcuts, then click into the test box below and try them right away."
+        case .screenshots:
+            return "Capture regions while recording. Screenshots are queued with your transcript."
         case .pillPosition:
             return "Pick where the recording pill should appear on screen."
         case .accessibility:
@@ -157,6 +161,8 @@ enum OnboardingStep: String, CaseIterable, Identifiable {
             return "mic.fill"
         case .shortcuts:
             return "command"
+        case .screenshots:
+            return "viewfinder"
         case .pillPosition:
             return "rectangle.inset.filled.and.person.filled"
         case .accessibility:
@@ -176,6 +182,8 @@ enum OnboardingStep: String, CaseIterable, Identifiable {
             return "Approve microphone access first, then choose the input device you want Mouth Keyboard to use."
         case .shortcuts:
             return "Shortcuts save as you set them. The quick test unlocks once your local models are ready."
+        case .screenshots:
+            return "Optional. Dictation works without screen access. Change these later in Settings → Hotkeys."
         case .pillPosition:
             return "Choose a position that stays visible without covering the apps you use most."
         case .accessibility:
@@ -334,6 +342,7 @@ struct SetupWindowView: View {
             .stopSession,
             .stopSessionAlt,
             .stopSessionTertiary,
+            .captureScreenshot,
         ]
         let hasCustomizedTapShortcut = managedTapShortcuts.contains {
             KeyboardShortcuts.getShortcut(for: $0) != $0.defaultShortcut
@@ -713,11 +722,13 @@ struct SetupWindowView: View {
             .activateTertiary,
             .stopSession,
             .stopSessionAlt,
-            .stopSessionTertiary
+            .stopSessionTertiary,
+            .captureScreenshot
         )
         preferences.restoreDefaultHoldShortcuts()
         HotkeyService.shared.configureHoldTarget()
         HotkeyService.shared.configureMouseBindings()
+        HotkeyService.shared.refreshScreenshotShortcut()
         keyboardShortcutChangeNonce &+= 1
     }
 

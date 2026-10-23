@@ -11,7 +11,7 @@ final class HotkeyServiceTests: XCTestCase {
     private static let managedShortcutNames: [KeyboardShortcuts.Name] = [
         .activate, .activateAlt, .activateTertiary,
         .stopSession, .stopSessionAlt, .stopSessionTertiary,
-        .cancelSession
+        .cancelSession, .captureScreenshot
     ]
     private var shortcutSnapshot: [KeyboardShortcuts.Name: KeyboardShortcuts.Shortcut?] = [:]
 
