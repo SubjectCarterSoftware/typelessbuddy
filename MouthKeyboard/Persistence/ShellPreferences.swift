@@ -40,7 +40,7 @@ struct MouseButtonBinding: Codable, Equatable, Hashable {
     let buttonNumber: Int
 
     var displayName: String {
-        "Mouse Button \(buttonNumber)"
+        "Mouse \(buttonNumber)"
     }
 }
 

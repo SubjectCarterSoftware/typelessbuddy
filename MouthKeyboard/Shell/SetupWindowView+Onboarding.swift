@@ -4,32 +4,22 @@ import SwiftUI
 // MARK: - Onboarding flow
 
 extension SetupWindowView {
-    /// The shortcuts and "Try It Out" steps' subtitles reflect whether the local
-    /// models are still preparing, since the keybind quick-test and the tryout
-    /// are both gated on readiness.
+    /// The Try It Out subtitle reflects whether the local models are still
+    /// preparing, since the tryout is gated on readiness.
     var currentOnboardingSubtitle: String {
-        if !areOnboardingModelsReady {
-            switch onboardingStep {
-            case .shortcuts:
-                return "Set your shortcuts now — the quick test below unlocks the moment your local models are ready."
-            case .speechEngine:
-                return "Hang tight — getting your local models ready. You can try it out the moment they're done."
-            default:
-                break
-            }
+        if onboardingStep == .speechEngine, !areOnboardingModelsReady {
+            return "Hang tight — getting your local models ready. You can try it out the moment they're done."
         }
         return onboardingStep.subtitle
     }
 
     func isStepComplete(_ step: OnboardingStep) -> Bool {
         switch step {
-        case .microphone:
-            return isMicrophoneAuthorized
-        case .pillPosition, .vocabularyPacks, .saving, .screenshots:
+        case .permissions:
+            return arePermissionsGranted
+        case .shortcuts, .preferences:
             return true
-        case .accessibility:
-            return isAccessibilityAuthorized
-        case .shortcuts, .speechEngine:
+        case .speechEngine:
             return areOnboardingModelsReady
         }
     }
@@ -58,7 +48,7 @@ extension SetupWindowView {
         hasInitializedOnboardingStep = true
 
         if let resumeToken = preferences.onboardingResumeToken,
-           let resumedStep = OnboardingStep(rawValue: resumeToken),
+           let resumedStep = OnboardingStep.resolving(resumeToken: resumeToken),
            canResume(step: resumedStep) {
             onboardingStep = resumedStep
             return
@@ -101,455 +91,136 @@ extension SetupWindowView {
     }
 
     var canContinueOnboarding: Bool {
-        switch onboardingStep {
-        case .microphone:
-            return isMicrophoneAuthorized
-        case .pillPosition, .vocabularyPacks, .saving, .screenshots:
-            return true
-        case .accessibility:
-            return isAccessibilityAuthorized
-        case .shortcuts, .speechEngine:
-            return areOnboardingModelsReady
-        }
+        isStepComplete(onboardingStep)
     }
 
     @ViewBuilder
     var onboardingStepContent: some View {
         switch onboardingStep {
-        case .microphone:
-            onboardingMicrophoneStep
+        case .permissions:
+            onboardingPermissionsStep
         case .shortcuts:
-            onboardingShortcutsStep
-        case .screenshots:
-            onboardingScreenshotsStep
-        case .pillPosition:
-            onboardingPillPositionStep
-        case .accessibility:
-            onboardingAccessibilityStep
-        case .vocabularyPacks:
-            onboardingVocabularyPacksStep
-        case .saving:
-            onboardingSavingStep
+            onboardingScrollableStep { onboardingShortcutsStep }
+        case .preferences:
+            onboardingScrollableStep { onboardingPreferencesStep }
         case .speechEngine:
             onboardingSpeechEngineStep
         }
     }
 
-    var onboardingVocabularyPacksStep: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            FlowLayout(spacing: 8) {
-                ForEach(ReplacementPackCatalog.roles) { pack in
-                    VocabularyPackPill(
-                        pack: pack,
-                        isOn: preferences.isPackEnabled(pack.id),
-                        onToggle: {
-                            preferences.setPack(pack, enabled: !preferences.isPackEnabled(pack.id))
-                        }
-                    )
-                }
-            }
+    /// Steps with many rows scroll instead of growing the fixed-size window.
+    func onboardingScrollableStep<Content: View>(@ViewBuilder content: () -> Content) -> some View {
+        ScrollView(.vertical) {
+            content()
+                .frame(maxWidth: .infinity, alignment: .topLeading)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .scrollIndicators(.never)
+        .scrollBounceBehavior(.basedOnSize)
+        .frame(maxHeight: .infinity, alignment: .top)
     }
 
-    var onboardingSavingStep: some View {
-        HStack(alignment: .top, spacing: 18) {
-            OnboardingFeatureCard(
-                systemImage: "clock.arrow.circlepath",
-                title: "Historical Transcripts",
-                badgeTitle: preferences.historyEnabled ? "On" : "Off",
-                badgeTone: preferences.historyEnabled ? .success : .neutral
-            ) {
-                VStack(alignment: .leading, spacing: 14) {
-                    Text("Keep a browsable record of everything you dictate, so you can revisit or copy past transcripts.")
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
+    // MARK: Step 1 — Permissions
 
-                    Toggle("Save transcript history", isOn: historyEnabledBinding)
-                        .toggleStyle(.switch)
-                        .accessibilityIdentifier("onboarding.saving.historyToggle")
+    var onboardingPermissionsStep: some View {
+        VStack(alignment: .leading, spacing: OnboardingRowMetrics.rowSpacing) {
+            onboardingMicrophoneRow
+                .zIndex(isMicPriorityPickerMenuOpen ? 20 : 0)
 
-                    Text("Stored only on this Mac, capped at 500 MB by default. Browse or adjust it any time in Settings.")
-                        .font(.caption)
-                        .foregroundStyle(.tertiary)
-                }
-            }
-
-            OnboardingFeatureCard(
-                systemImage: "note.text",
-                title: "Note Saving",
-                badgeTitle: preferences.noteSavingEnabled ? "On" : "Off",
-                badgeTone: preferences.noteSavingEnabled ? .success : .neutral
-            ) {
-                VStack(alignment: .leading, spacing: 14) {
-                    Text("Ask the assistant to take a note and it lands as a Markdown file you can open anywhere.")
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
-
-                    Toggle("Save notes as Markdown files", isOn: noteSavingEnabledBinding)
-                        .toggleStyle(.switch)
-                        .accessibilityIdentifier("onboarding.saving.notesToggle")
-
-                    if preferences.noteSavingEnabled {
-                        HStack(alignment: .center, spacing: 8) {
-                            Image(systemName: "folder.fill")
-                                .font(.system(size: 12, weight: .semibold))
-                                .foregroundStyle(Color.accentColor)
-
-                            Text(
-                                (preferences.assistantNoteConfiguration.resolvedFolderPath as NSString)
-                                    .abbreviatingWithTildeInPath
-                            )
-                            .font(.callout)
-                            .lineLimit(1)
-                            .truncationMode(.middle)
-                            .accessibilityIdentifier("onboarding.saving.notesFolderPath")
-
-                            Spacer(minLength: 8)
-
-                            Button("Browse…", action: chooseAssistantNoteFolder)
-                                .buttonStyle(.bordered)
-                                .controlSize(.small)
-                                .accessibilityIdentifier("onboarding.saving.notesBrowse")
-                        }
-                    }
-                }
-            }
+            onboardingAccessibilityRow
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
 
-    var onboardingMicrophoneStep: some View {
-        HStack(alignment: .top, spacing: 18) {
-            if let microphonePermissionItem {
-                OnboardingPermissionCard(
-                    item: microphonePermissionItem,
-                    headline: "Microphone Permission",
-                    message: "Mouth Keyboard only records when you trigger it. Audio stays on-device, and this permission is required before anything else can work.",
-                    actionTitle: microphoneActionTitle(for: microphonePermissionItem.status),
-                    requestPermission: requestPermission,
-                    openRecovery: openPermissionRecovery
-                )
-            }
-
-            OnboardingFeatureCard(
-                systemImage: "wave.3.left.circle.fill",
-                title: "Preferred Microphone",
-                badgeTitle: isMicrophoneAuthorized ? "Ready to pick" : "Locked",
-                badgeTone: isMicrophoneAuthorized ? .neutral : .warning
-            ) {
-                if isMicrophoneAuthorized {
-                    Text("Choose the input Mouth Keyboard should prefer whenever it is available.")
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
-
-                    MicPriorityPicker(
-                        preferences: preferences,
-                        audioDeviceService: audioDeviceService,
-                        onOpenChange: { isMicPriorityPickerMenuOpen = $0 }
-                    )
-                    .frame(maxWidth: 280, alignment: .leading)
-                    .zIndex(10)
-                } else {
-                    Text("Approve microphone access first. As soon as macOS grants it, this card unlocks so you can choose the specific input device.")
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
-                    }
-            }
-        }
-        .zIndex(isMicPriorityPickerMenuOpen ? 20 : 0)
-    }
-
-    var onboardingScreenshotsStep: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            Label("Click Screenshot, drag a region, and release. Escape cancels.", systemImage: "viewfinder")
-                .font(.callout)
-                .foregroundStyle(.secondary)
-
-            HStack(alignment: .top, spacing: 16) {
-                OnboardingFeatureCard(
-                    systemImage: "keyboard",
-                    title: "Shortcut",
-                    badgeTitle: "Optional"
-                ) {
-                    VStack(alignment: .leading, spacing: 12) {
-                        Text("Use a single key or a key combination.")
-                            .font(.callout)
-                            .foregroundStyle(.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                        ScreenshotShortcutRecorder(
-                            preferences: preferences,
-                            onShortcutChanged: onTapShortcutChanged
-                        )
-                        Text("Active only while recording. Leave blank to use the Screenshot button.")
-                            .font(.callout)
-                            .foregroundStyle(.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                }
-            }
-            .fixedSize(horizontal: false, vertical: true)
-        }
-        .accessibilityIdentifier("onboarding.screenshots")
-    }
-
-    var onboardingContinueTitle: String {
-        _ = keyboardShortcutChangeNonce
-        if onboardingStep == .screenshots,
-           KeyboardShortcuts.getShortcut(for: .captureScreenshot) == nil {
-            return "Skip for Now"
-        }
-        return onboardingStep.continueTitle
-    }
-
-    var onboardingShortcutsStep: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            OnboardingFeatureCard(
-                systemImage: "command",
-                title: "Shortcut Assignment",
-                isHighlighted: true
-            ) {
-                VStack(alignment: .leading, spacing: 14) {
-                    SetupFieldRow(title: "Start recording") {
-                        HStack(spacing: 12) {
-                            TapShortcutSlotRecorder(
-                                slot: .primary,
-                                name: .activate,
-                                preferences: preferences,
-                                mouseAction: .startRecording,
-                                mouseBindings: preferences.startMouseButtonBindings,
-                                accessibilityID: "setupWindow.activate.recorder"
-                            )
-                            TapShortcutSlotRecorder(
-                                slot: .secondary,
-                                name: .activateAlt,
-                                preferences: preferences,
-                                mouseAction: .startRecording,
-                                mouseBindings: preferences.startMouseButtonBindings,
-                                accessibilityID: "setupWindow.activateAlt.recorder"
-                            )
-                            TapShortcutSlotRecorder(
-                                slot: .tertiary,
-                                name: .activateTertiary,
-                                preferences: preferences,
-                                mouseAction: .startRecording,
-                                mouseBindings: preferences.startMouseButtonBindings,
-                                accessibilityID: "setupWindow.activateTertiary.recorder"
-                            )
-                        }
-                    }
-
-                    SetupFieldRow(title: "Stop recording") {
-                        HStack(spacing: 12) {
-                            TapShortcutSlotRecorder(
-                                slot: .primary,
-                                name: .stopSession,
-                                preferences: preferences,
-                                mouseAction: .stopRecording,
-                                mouseBindings: preferences.stopMouseButtonBindings,
-                                accessibilityID: "setupWindow.stopSession.recorder"
-                            )
-                            TapShortcutSlotRecorder(
-                                slot: .secondary,
-                                name: .stopSessionAlt,
-                                preferences: preferences,
-                                mouseAction: .stopRecording,
-                                mouseBindings: preferences.stopMouseButtonBindings,
-                                accessibilityID: "setupWindow.stopSessionAlt.recorder"
-                            )
-                            TapShortcutSlotRecorder(
-                                slot: .tertiary,
-                                name: .stopSessionTertiary,
-                                preferences: preferences,
-                                mouseAction: .stopRecording,
-                                mouseBindings: preferences.stopMouseButtonBindings,
-                                accessibilityID: "setupWindow.stopSessionTertiary.recorder"
-                            )
-                        }
-                    }
-
-                    KeyboardShortcutsRow(preferences: preferences)
-                }
-            }
-
-            onboardingShortcutTestCard
-        }
-        .onAppear {
-            startOnboardingActivationIfReady()
-        }
-        .onChange(of: areOnboardingModelsReady) { _, ready in
-            if ready { startOnboardingActivationIfReady() }
-        }
-    }
-
-    /// Quick keybind test below the recorders. The box is a real auto-paste
-    /// target (same trick as the tryout box), so triggering a shortcut and
-    /// speaking lands the transcript right in it. Locked until the local models
-    /// are ready, because until then a trigger press can't produce anything.
-    var onboardingShortcutTestCard: some View {
+    var onboardingMicrophoneRow: some View {
         OnboardingFeatureCard(
-            systemImage: "waveform",
-            title: "Test Your Shortcuts",
-            badgeTitle: areOnboardingModelsReady ? "Ready" : "Preparing models…",
-            badgeTone: areOnboardingModelsReady ? .success : .warning
+            systemImage: microphonePermissionItem?.kind.systemImage ?? "mic.fill",
+            title: "Microphone",
+            caption: "Records only when you trigger it. Audio stays on this Mac."
         ) {
-            if areOnboardingModelsReady {
-                Text("Click into the box, trigger a shortcut you just set, and say a few words — your transcript appears right here.")
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-
-                shortcutTestTextBox
+            if isMicrophoneAuthorized {
+                onboardingGrantedBadge
             } else {
-                VStack(alignment: .leading, spacing: 8) {
-                    HStack(spacing: 8) {
-                        ProgressView()
-                            .controlSize(.small)
-                        Text("Getting your local models ready — the test box unlocks the moment they're done.")
-                            .font(.callout)
-                            .foregroundStyle(.secondary)
-                    }
-                    if let progress = tryoutModelPrepProgress {
-                        ProgressView(value: progress)
-                            .progressViewStyle(.linear)
-                    }
-                }
-            }
-        }
-    }
-
-    var shortcutTestTextBox: some View {
-        TextEditor(text: $shortcutTestBoxText)
-            .font(.body)
-            .scrollContentBackground(.hidden)
-            .padding(8)
-            .frame(maxWidth: .infinity, minHeight: 90, maxHeight: .infinity)
-            .background(
-                Color.black.opacity(0.25),
-                in: RoundedRectangle(cornerRadius: 12, style: .continuous)
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .strokeBorder(Color.white.opacity(0.12), lineWidth: 1)
-            )
-            .overlay {
-                if shortcutTestBoxText.isEmpty {
-                    tryoutHoldHint
-                        .allowsHitTesting(false)
-                }
-            }
-            .accessibilityIdentifier("onboarding.shortcuts.testBox")
-    }
-
-    var onboardingPillPositionStep: some View {
-        HStack(alignment: .top, spacing: 18) {
-            OnboardingFeatureCard(
-                systemImage: "rectangle.inset.filled.and.person.filled",
-                title: "Pill Position",
-                badgeTitle: preferences.recordingPillPosition.displayName,
-                badgeTone: .neutral,
-                isHighlighted: true
-            ) {
-                Text("Place the recording pill where it is easiest to notice without covering the apps you use most.")
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-
-                HStack {
-                    Spacer()
-                    PillPositionPickerRow(
-                        selection: recordingPillPositionBinding,
-                        onHoverChange: updatePillPositionPreview
-                    )
-                    Spacer()
-                }
-            }
-
-            OnboardingPillPreviewCard(position: preferences.recordingPillPosition)
-        }
-    }
-
-    var onboardingAccessibilityStep: some View {
-        HStack(alignment: .top, spacing: 18) {
-            OnboardingFeatureCard(
-                systemImage: accessibilityPermissionItem?.kind.systemImage ?? "figure.wave",
-                title: "Accessibility Permission",
-                badgeTitle: isAccessibilityAuthorized ? "Granted" : (accessibilityWaitingForGrant ? "Waiting" : "Required"),
-                badgeTone: isAccessibilityAuthorized ? .success : (accessibilityWaitingForGrant ? .warning : .danger),
-                isHighlighted: true
-            ) {
-                accessibilityCardBody
-            }
-
-            OnboardingFeatureCard(
-                systemImage: "sparkles",
-                title: "What this enables"
-            ) {
-                VStack(alignment: .leading, spacing: 12) {
-                    OnboardingChecklistItem(text: "Auto-paste into the focused app whenever you want it.")
-                    OnboardingChecklistItem(text: "Reliable cross-app control after transcription finishes.")
-                    OnboardingChecklistItem(text: "The permission foundation the shortcut flow depends on later.")
-                }
-            }
-        }
-    }
-
-    @ViewBuilder
-    var accessibilityCardBody: some View {
-        if isAccessibilityAuthorized {
-            Label(
-                accessibilityJustGranted ? "Accessibility granted — moving on…" : "Accessibility granted — you're all set.",
-                systemImage: "checkmark.circle.fill"
-            )
-                .font(.callout.weight(.medium))
-                .foregroundStyle(.green)
-                .padding(16)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(Color.green.opacity(0.12), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-        } else {
-            Text("Mouth Keyboard needs Accessibility access for cross-app control and auto-paste. macOS only lets you turn this on yourself in System Settings.")
-                .font(.callout)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-
-            AccessibilityToggleIllustration()
-
-            if accessibilityWaitingForGrant {
-                accessibilityWaitingRow
-            } else {
-                Button("Open Accessibility Settings") {
-                    beginAccessibilityGrantFlow()
+                Button(OnboardingPermissionGate.microphoneAction(for: microphoneStatus) == .openSettings ? "Open Settings" : "Allow") {
+                    performMicrophoneAction()
                 }
                 .buttonStyle(.borderedProminent)
-                .controlSize(.large)
+                .accessibilityIdentifier("onboarding.permissions.microphone.action")
+            }
+        } below: {
+            if isMicrophoneAuthorized {
+                MicPriorityPicker(
+                    preferences: preferences,
+                    audioDeviceService: audioDeviceService,
+                    onOpenChange: { isMicPriorityPickerMenuOpen = $0 }
+                )
+                .frame(maxWidth: 280, alignment: .leading)
+                .zIndex(10)
             }
         }
     }
 
-    var accessibilityWaitingRow: some View {
-        HStack(alignment: .top, spacing: 10) {
-            ProgressView()
-                .controlSize(.small)
-            VStack(alignment: .leading, spacing: 4) {
-                Text("Find Mouth Keyboard in the list and turn its switch on.")
-                    .font(.callout.weight(.medium))
-                Text("This page updates on its own — no need to come back and click anything.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                Button("Open Settings again") {
-                    openPermissionRecovery(.postEvent)
+    var onboardingAccessibilityRow: some View {
+        let isEnabled = OnboardingPermissionGate.isAccessibilityActionEnabled(
+            microphoneAuthorized: isMicrophoneAuthorized
+        )
+
+        return OnboardingFeatureCard(
+            systemImage: accessibilityPermissionItem?.kind.systemImage ?? "figure.wave",
+            title: "Accessibility",
+            caption: isEnabled ? "Lets Mouth Keyboard paste into other apps." : "Allow microphone first.",
+            isDimmed: !isEnabled
+        ) {
+            if isAccessibilityAuthorized {
+                onboardingGrantedBadge
+            } else {
+                HStack(spacing: 10) {
+                    if accessibilityWaitingForGrant {
+                        ProgressView()
+                            .controlSize(.small)
+                    }
+
+                    Button("Open Settings") {
+                        beginAccessibilityGrantFlow()
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(!isEnabled)
+                    .accessibilityIdentifier("onboarding.permissions.accessibility.action")
                 }
-                .buttonStyle(.link)
-                .font(.caption)
             }
-            .fixedSize(horizontal: false, vertical: true)
         }
-        .padding(14)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+    }
+
+    var onboardingGrantedBadge: some View {
+        OnboardingStatusBadge(title: "Granted", tone: .success, systemImage: "checkmark.circle.fill")
+    }
+
+    var microphoneStatus: PermissionGrantState {
+        microphonePermissionItem?.status ?? .notDetermined
+    }
+
+    /// The only place the microphone prompt is raised: a click on the Allow
+    /// button (or the recovery deep-link when access was previously denied).
+    func performMicrophoneAction() {
+        switch OnboardingPermissionGate.microphoneAction(for: microphoneStatus) {
+        case .request:
+            requestPermission(.microphone)
+        case .openSettings:
+            openPermissionRecovery(.microphone)
+        case .none:
+            break
+        }
     }
 
     /// Registers the app in the Accessibility list (or deep-links to the pane if a
-    /// prior denial means the system prompt won't reappear), then switches the
-    /// step into its self-updating "waiting" state.
+    /// prior denial means the system prompt won't reappear). Only ever reached
+    /// from the Open Settings click, and refused until the microphone is granted.
     func beginAccessibilityGrantFlow() {
+        guard OnboardingPermissionGate.isAccessibilityActionEnabled(
+            microphoneAuthorized: isMicrophoneAuthorized
+        ) else {
+            return
+        }
+
         accessibilityWaitingForGrant = true
         if accessibilityPermissionItem?.status == .denied {
             openPermissionRecovery(.postEvent)
@@ -558,23 +229,214 @@ extension SetupWindowView {
         }
     }
 
-    /// Called when the accessibility grant flips while on this step: shows a brief
-    /// confirmation, then auto-advances so the user never has to find their way
-    /// back to the window and press Continue.
-    func handleAccessibilityAuthorizationChange(_ isAuthorized: Bool) {
-        guard mode == .onboarding, onboardingStep == .accessibility else { return }
-        guard isAuthorized, accessibilityAdvanceTask == nil else { return }
+    /// Called when both permissions flip to granted while on this step: lets the
+    /// two "Granted" badges register briefly, then auto-advances so the user
+    /// never has to find their way back to the window and press Continue.
+    func handlePermissionsGrantedChange(_ isGranted: Bool) {
+        guard mode == .onboarding, onboardingStep == .permissions else { return }
+        guard isGranted, permissionsAdvanceTask == nil else { return }
 
         accessibilityWaitingForGrant = false
-        accessibilityJustGranted = true
-        accessibilityAdvanceTask = Task { @MainActor in
-            try? await Task.sleep(nanoseconds: 1_500_000_000)
+        permissionsAdvanceTask = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 1_200_000_000)
             guard !Task.isCancelled else { return }
-            accessibilityJustGranted = false
-            accessibilityAdvanceTask = nil
+            permissionsAdvanceTask = nil
             advanceOnboarding()
         }
     }
+
+    // MARK: Step 2 — Shortcuts
+
+    var onboardingShortcutsStep: some View {
+        _ = keyboardShortcutChangeNonce
+
+        return VStack(alignment: .leading, spacing: OnboardingRowMetrics.rowSpacing) {
+            onboardingShortcutRow(systemImage: "record.circle", title: "Start recording") {
+                ForEach(ShortcutBindingSlot.allCases, id: \.self) { slot in
+                    onboardingTapRecorder(slot, action: .startRecording)
+                }
+            }
+
+            onboardingShortcutRow(systemImage: "stop.circle", title: "Stop recording") {
+                ForEach(ShortcutBindingSlot.allCases, id: \.self) { slot in
+                    onboardingTapRecorder(slot, action: .stopRecording)
+                }
+            }
+
+            onboardingShortcutRow(systemImage: "hand.tap", title: "Hold to record") {
+                KeyboardShortcutsRow(preferences: preferences, showsLabel: false)
+            }
+
+            onboardingShortcutRow(
+                systemImage: "arrow.counterclockwise.circle",
+                title: "Restart recording",
+                caption: "Only while recording"
+            ) {
+                RestartShortcutRecorder(
+                    preferences: preferences,
+                    onShortcutChanged: onTapShortcutChanged
+                )
+            }
+
+            onboardingShortcutRow(
+                systemImage: "camera.viewfinder",
+                title: "Take screenshot",
+                caption: "Only while recording"
+            ) {
+                ScreenshotShortcutRecorder(
+                    preferences: preferences,
+                    onShortcutChanged: onTapShortcutChanged
+                )
+            }
+        }
+        .accessibilityIdentifier("onboarding.shortcuts")
+    }
+
+    /// One fixed-height, single-line shortcut row. Recorders sit left-aligned
+    /// after the fixed leading column, so first boxes line up across rows.
+    func onboardingShortcutRow<Recorders: View>(
+        systemImage: String,
+        title: String,
+        caption: String? = nil,
+        @ViewBuilder recorders: () -> Recorders
+    ) -> some View {
+        OnboardingFeatureCard(
+            systemImage: systemImage,
+            title: title,
+            caption: caption,
+            compactHeight: OnboardingRowMetrics.compactRowHeight
+        ) {
+            HStack(spacing: 12) {
+                recorders()
+            }
+        }
+    }
+
+    func onboardingTapRecorder(_ slot: ShortcutBindingSlot, action: MouseButtonShortcutAction) -> some View {
+        let isStart = action == .startRecording
+        let name: KeyboardShortcuts.Name
+        let accessibilityID: String
+        switch slot {
+        case .primary:
+            name = isStart ? .activate : .stopSession
+            accessibilityID = isStart ? "setupWindow.activate.recorder" : "setupWindow.stopSession.recorder"
+        case .secondary:
+            name = isStart ? .activateAlt : .stopSessionAlt
+            accessibilityID = isStart ? "setupWindow.activateAlt.recorder" : "setupWindow.stopSessionAlt.recorder"
+        case .tertiary:
+            name = isStart ? .activateTertiary : .stopSessionTertiary
+            accessibilityID = isStart ? "setupWindow.activateTertiary.recorder" : "setupWindow.stopSessionTertiary.recorder"
+        }
+
+        return TapShortcutSlotRecorder(
+            slot: slot,
+            name: name,
+            preferences: preferences,
+            mouseAction: action,
+            mouseBindings: isStart ? preferences.startMouseButtonBindings : preferences.stopMouseButtonBindings,
+            accessibilityID: accessibilityID,
+            onShortcutChanged: onTapShortcutChanged
+        )
+    }
+
+    // MARK: Step 3 — Preferences
+
+    var onboardingPreferencesStep: some View {
+        VStack(alignment: .leading, spacing: OnboardingRowMetrics.rowSpacing) {
+            HStack(alignment: .top, spacing: OnboardingRowMetrics.rowSpacing) {
+                OnboardingFeatureCard(
+                    systemImage: "rectangle.inset.filled.and.person.filled",
+                    title: "Pill position",
+                    insetsBelow: false,
+                    fillsHeight: true,
+                    trailing: { EmptyView() },
+                    below: {
+                        HStack(spacing: 16) {
+                            PillPositionPickerRow(
+                                selection: recordingPillPositionBinding,
+                                onHoverChange: updatePillPositionPreview
+                            )
+
+                            OnboardingPillPreview(position: preferences.recordingPillPosition)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                )
+
+                OnboardingFeatureCard(
+                    systemImage: "text.book.closed",
+                    title: "Vocabulary",
+                    caption: "Pick your roles so jargon and brand names are spelled right.",
+                    insetsBelow: false,
+                    fillsHeight: true,
+                    trailing: { EmptyView() },
+                    below: {
+                        FlowLayout(spacing: 8) {
+                            ForEach(ReplacementPackCatalog.roles) { pack in
+                                VocabularyPackPill(
+                                    pack: pack,
+                                    isOn: preferences.isPackEnabled(pack.id),
+                                    onToggle: {
+                                        preferences.setPack(pack, enabled: !preferences.isPackEnabled(pack.id))
+                                    }
+                                )
+                            }
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                )
+            }
+            .fixedSize(horizontal: false, vertical: true)
+
+            OnboardingFeatureCard(
+                systemImage: "clock.arrow.circlepath",
+                title: "Save transcript history",
+                caption: "Stays on this Mac."
+            ) {
+                Toggle("Save transcript history", isOn: historyEnabledBinding)
+                    .labelsHidden()
+                    .toggleStyle(.switch)
+                    .accessibilityIdentifier("onboarding.saving.historyToggle")
+            }
+
+            OnboardingFeatureCard(
+                systemImage: "note.text",
+                title: "Save notes as Markdown files"
+            ) {
+                Toggle("Save notes as Markdown files", isOn: noteSavingEnabledBinding)
+                    .labelsHidden()
+                    .toggleStyle(.switch)
+                    .accessibilityIdentifier("onboarding.saving.notesToggle")
+            } below: {
+                if preferences.noteSavingEnabled {
+                    HStack(alignment: .center, spacing: 8) {
+                        Image(systemName: "folder.fill")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(Color.accentColor)
+
+                        Text(
+                            (preferences.assistantNoteConfiguration.resolvedFolderPath as NSString)
+                                .abbreviatingWithTildeInPath
+                        )
+                        .font(.callout)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                        .accessibilityIdentifier("onboarding.saving.notesFolderPath")
+
+                        Spacer(minLength: 8)
+
+                        Button("Browse…", action: chooseAssistantNoteFolder)
+                            .buttonStyle(.bordered)
+                            .controlSize(.small)
+                            .accessibilityIdentifier("onboarding.saving.notesBrowse")
+                    }
+                }
+            }
+        }
+        .accessibilityIdentifier("onboarding.preferences")
+    }
+
+    // MARK: Step 4 — Try It Out
 
     var onboardingSpeechEngineStep: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -603,7 +465,7 @@ extension SetupWindowView {
 
     var onboardingBody: some View {
         VStack(spacing: 0) {
-            VStack(alignment: .leading, spacing: 28) {
+            VStack(alignment: .leading, spacing: 24) {
                 HStack(alignment: .center, spacing: 16) {
                     Button {
                         goBackOnboarding()
@@ -628,7 +490,7 @@ extension SetupWindowView {
                     ZStack {
                         Circle()
                             .fill(Color.accentColor.opacity(0.16))
-                            .frame(width: 64, height: 64)
+                            .frame(width: 56, height: 56)
 
                         Image(systemName: onboardingStep.symbolName)
                             .font(.system(size: 28, weight: .semibold))
@@ -651,7 +513,6 @@ extension SetupWindowView {
                 }
 
                 onboardingStepContent
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             }
             .padding(28)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -659,12 +520,6 @@ extension SetupWindowView {
             Divider()
 
             HStack(alignment: .center, spacing: 16) {
-                Text(onboardingStep.footerNote)
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: 460, alignment: .leading)
-
                 Spacer()
 
                 Button("Quit App") {
@@ -672,7 +527,7 @@ extension SetupWindowView {
                 }
                 .foregroundStyle(.red)
 
-                Button(onboardingContinueTitle) {
+                Button(onboardingStep.continueTitle) {
                     advanceOnboarding()
                 }
                 .buttonStyle(.borderedProminent)

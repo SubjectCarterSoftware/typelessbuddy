@@ -206,10 +206,24 @@ struct SettingsSidebarButton: View {
 
 struct KeyboardShortcutsRow: View {
     @ObservedObject var preferences: ShellPreferences
+    /// Which hold slots to show; onboarding shows all three inline.
+    var slots: [ShortcutBindingSlot] = ShortcutBindingSlot.allCases
+    var showsLabel = true
 
     var body: some View {
-        SetupFieldRow(title: "Hold to record") {
-            HStack(spacing: 12) {
+        if showsLabel {
+            SetupFieldRow(title: "Hold to record") {
+                recorders
+            }
+            .accessibilityIdentifier("setupWindow.keyboardShortcuts.row")
+        } else {
+            recorders
+        }
+    }
+
+    private var recorders: some View {
+        HStack(spacing: 12) {
+            if slots.contains(.primary) {
                 HoldShortcutSlotRecorder(
                     slot: .primary,
                     preferences: preferences,
@@ -235,7 +249,9 @@ struct KeyboardShortcutsRow: View {
                         HotkeyService.shared.configureHoldTarget()
                     }
                 )
+            }
 
+            if slots.contains(.secondary) {
                 HoldShortcutSlotRecorder(
                     slot: .secondary,
                     preferences: preferences,
@@ -261,7 +277,9 @@ struct KeyboardShortcutsRow: View {
                         HotkeyService.shared.configureHoldTarget()
                     }
                 )
+            }
 
+            if slots.contains(.tertiary) {
                 HoldShortcutSlotRecorder(
                     slot: .tertiary,
                     preferences: preferences,
@@ -288,9 +306,8 @@ struct KeyboardShortcutsRow: View {
                     }
                 )
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .accessibilityIdentifier("setupWindow.keyboardShortcuts.row")
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 

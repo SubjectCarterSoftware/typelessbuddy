@@ -41,16 +41,19 @@ struct ShortcutRecorderField: View {
         HStack(spacing: 4) {
             Text(isRecording ? recordingPrompt : displayText)
                 .font(.body)
+                .lineLimit(1)
+                .truncationMode(.tail)
+                .minimumScaleFactor(0.8)
                 .foregroundStyle(isRecording ? .secondary : (isEmpty ? .secondary : .primary))
                 .frame(
                     maxWidth: .infinity,
-                    minHeight: 22,
+                    maxHeight: .infinity,
                     alignment: isEmpty && !isRecording ? .center : .leading
                 )
-                .padding(.horizontal, 6)
-                .padding(.vertical, 3)
+                .padding(.leading, 6)
                 .accessibilityIdentifier(accessibilityID)
                 .accessibilityLabel(displayText)
+                .help(isRecording ? recordingPrompt : displayText)
                 .contentShape(Rectangle())
                 .onTapGesture {
                     guard !isRecording else { return }
@@ -58,6 +61,7 @@ struct ShortcutRecorderField: View {
                 }
 
             if !isRecording {
+                // Reserved affordance slots: fixed size so text never underlaps them.
                 if isNonDefault, let onReset {
                     Button(action: onReset) {
                         Image(systemName: "arrow.counterclockwise")
@@ -65,28 +69,27 @@ struct ShortcutRecorderField: View {
                             .foregroundStyle(.secondary)
                     }
                     .buttonStyle(.plain)
+                    .frame(width: 12)
                     .help("Reset to default")
-                } else if onReset != nil {
-                    // Invisible placeholder to keep width stable
-                    Image(systemName: "arrow.counterclockwise")
-                        .font(.caption2)
-                        .hidden()
                 }
 
                 if !isEmpty {
                     Button(action: onClear) {
                         Image(systemName: "xmark.circle.fill")
-                            .font(.body)
+                            .font(.callout)
                             .foregroundStyle(.secondary)
                     }
                     .buttonStyle(.plain)
+                    .frame(width: 16)
                     .help("Clear shortcut")
                 }
             }
         }
-        .padding(.horizontal, 4)
-        .padding(.vertical, 1)
-        .frame(width: SettingsLayoutMetrics.shortcutRecorderWidth)
+        .padding(.horizontal, 6)
+        .frame(
+            width: SettingsLayoutMetrics.shortcutRecorderWidth,
+            height: SettingsLayoutMetrics.shortcutRecorderHeight
+        )
         .background(
             RoundedRectangle(cornerRadius: 5)
                 .fill(SetupColorPalette.raisedControlBackground)
@@ -171,7 +174,7 @@ private struct RecordingOnlyShortcutRecorder: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 5) {
+        ZStack(alignment: .topLeading) {
             ShortcutRecorderField(
                 displayText: shortcut?.description ?? "Click to set",
                 isRecording: isRecording,
@@ -185,11 +188,19 @@ private struct RecordingOnlyShortcutRecorder: View {
                 },
                 onStartRecording: startRecording
             )
-            if let validationMessage {
-                Text(validationMessage)
-                    .font(.caption)
-                    .foregroundStyle(.orange)
+            .help(validationMessage ?? "")
+            .overlay(alignment: .bottomLeading) {
+                // Floats below the box so a validation message never changes row height.
+                if let validationMessage {
+                    Text(validationMessage)
+                        .font(.caption)
+                        .foregroundStyle(.orange)
+                        .lineLimit(1)
+                        .fixedSize()
+                        .offset(y: 16)
+                }
             }
+            .zIndex(1)
         }
         .onDisappear { finishRecording() }
     }

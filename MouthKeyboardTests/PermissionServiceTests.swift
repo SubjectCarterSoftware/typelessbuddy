@@ -313,4 +313,57 @@ final class PermissionServiceTests: XCTestCase {
 
         XCTAssertFalse(shouldComplete)
     }
+
+    // MARK: - Onboarding permission gate
+
+    func testOnboardingAccessibilityActionRequiresMicrophone() {
+        XCTAssertFalse(OnboardingPermissionGate.isAccessibilityActionEnabled(microphoneAuthorized: false))
+        XCTAssertTrue(OnboardingPermissionGate.isAccessibilityActionEnabled(microphoneAuthorized: true))
+    }
+
+    func testOnboardingPermissionsStepCompletesOnlyWhenBothGranted() {
+        for (mic, ax, expected) in [(false, false, false), (true, false, false), (false, true, false), (true, true, true)] {
+            XCTAssertEqual(
+                OnboardingPermissionGate.arePermissionsGranted(microphoneAuthorized: mic, accessibilityAuthorized: ax),
+                expected,
+                "mic=\(mic) ax=\(ax)"
+            )
+        }
+    }
+
+    func testOnboardingMicrophoneActionFollowsStatus() {
+        XCTAssertEqual(OnboardingPermissionGate.microphoneAction(for: .notDetermined), .request)
+        XCTAssertEqual(OnboardingPermissionGate.microphoneAction(for: .denied), .openSettings)
+        XCTAssertEqual(OnboardingPermissionGate.microphoneAction(for: .authorized), .none)
+    }
+
+    func testOnboardingStepOrderHasFourSteps() {
+        XCTAssertEqual(OnboardingStep.allCases, [.permissions, .shortcuts, .preferences, .speechEngine])
+    }
+
+    func testOnboardingResumeTokensFromEightStepFlowMapToNewSteps() {
+        let expected: [String: OnboardingStep] = [
+            "microphone": .permissions,
+            "accessibility": .permissions,
+            "pillPosition": .preferences,
+            "vocabularyPacks": .preferences,
+            "saving": .preferences,
+            "shortcuts": .shortcuts,
+            "screenshots": .shortcuts,
+            "speechEngine": .speechEngine,
+            "permissions": .permissions,
+            "preferences": .preferences,
+        ]
+        for (token, step) in expected {
+            XCTAssertEqual(OnboardingStep.resolving(resumeToken: token), step, token)
+        }
+        XCTAssertNil(OnboardingStep.resolving(resumeToken: "bogus"))
+    }
+
+    func testOnboardingContinueTitles() {
+        XCTAssertEqual(OnboardingStep.speechEngine.continueTitle, "Finish Setup")
+        for step in [OnboardingStep.permissions, .shortcuts, .preferences] {
+            XCTAssertEqual(step.continueTitle, "Continue")
+        }
+    }
 }

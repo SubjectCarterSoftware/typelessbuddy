@@ -52,7 +52,7 @@ While recording, click the Screenshot button (or press your **Take screenshot** 
 
 While recording, click the orange Restart button (or press Ctrl-R, which you can change under **Settings → Hotkeys**; it is active only during recording) to discard what you have said so far and keep recording. Screenshots you have already copied are kept. On the Done pill, **Copy** copies the text and **Copy screenshots** copies the collected images or files.
 
-First-launch setup includes an optional **Screenshots While You Speak** step after recording shortcuts. Set a screenshot key there, or choose **Skip for Now** and use the Screenshot button.
+First-launch setup sets the screenshot key on its **Shortcuts** step. It is optional, and you can leave it blank and use the Screenshot button.
 
 ## Privacy
 

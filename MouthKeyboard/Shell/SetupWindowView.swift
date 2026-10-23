@@ -88,38 +88,41 @@ enum SetupWindowMode: Equatable {
 
 enum OnboardingStep: String, CaseIterable, Identifiable {
     // Order drives the onboarding flow (via CaseIterable): permissions first
-    // (microphone → accessibility), then preferences (pill position,
-    // vocabulary, transcripts & notes), then recording shortcuts and optional
-    // screenshot setup, followed by the Try It Out payoff.
-    case microphone
-    case accessibility
-    case pillPosition
-    case vocabularyPacks
-    case saving
+    // (microphone, then accessibility), then recording shortcuts (including the
+    // optional screenshot key), then optional preferences (pill position,
+    // vocabulary, transcripts & notes), followed by the Try It Out payoff.
+    case permissions
     case shortcuts
-    case screenshots
+    case preferences
     case speechEngine
 
     var id: String {
         rawValue
     }
 
+    /// Maps a persisted resume token to a step. Tokens written by the earlier
+    /// eight-step flow fold into the nearest step of the current flow.
+    static func resolving(resumeToken: String) -> OnboardingStep? {
+        switch resumeToken {
+        case "microphone", "accessibility":
+            return .permissions
+        case "screenshots":
+            return .shortcuts
+        case "pillPosition", "vocabularyPacks", "saving":
+            return .preferences
+        default:
+            return OnboardingStep(rawValue: resumeToken)
+        }
+    }
+
     var title: String {
         switch self {
-        case .microphone:
-            return "Microphone Access"
+        case .permissions:
+            return "Permissions"
         case .shortcuts:
-            return "Keyboard Shortcuts"
-        case .screenshots:
-            return "Screenshots While You Speak"
-        case .pillPosition:
-            return "Pill Position"
-        case .accessibility:
-            return "Accessibility Permission"
-        case .vocabularyPacks:
-            return "Tailor Your Vocabulary"
-        case .saving:
-            return "Transcripts & Notes"
+            return "Shortcuts"
+        case .preferences:
+            return "Preferences"
         case .speechEngine:
             return "Try It Out"
         }
@@ -127,20 +130,12 @@ enum OnboardingStep: String, CaseIterable, Identifiable {
 
     var subtitle: String {
         switch self {
-        case .microphone:
-            return "Grant microphone access first, then choose the input device Mouth Keyboard should use."
+        case .permissions:
+            return "Mouth Keyboard needs these two to hear you and type for you."
         case .shortcuts:
-            return "Set your shortcuts, then click into the test box below and try them right away."
-        case .screenshots:
-            return "Capture regions while recording. Screenshots are queued with your transcript."
-        case .pillPosition:
-            return "Pick where the recording pill should appear on screen."
-        case .accessibility:
-            return "Accessibility is required for full cross-app control and unlocks auto-paste when you want it. Global keyboard and mouse triggers may also depend on macOS input event access."
-        case .vocabularyPacks:
-            return "Pick the roles that fit you. We'll auto-correct the jargon, tools, and brand names you say most — like \"TypeScript\" or \"Figma\"."
-        case .saving:
-            return "Decide whether Mouth Keyboard keeps a local history of your transcripts and can save spoken notes as Markdown files."
+            return "Set the keys you'll use while recording."
+        case .preferences:
+            return "All optional. You can change these any time in Settings."
         case .speechEngine:
             return "Take Mouth Keyboard for a quick spin — just hold your key and speak."
         }
@@ -157,43 +152,14 @@ enum OnboardingStep: String, CaseIterable, Identifiable {
 
     var symbolName: String {
         switch self {
-        case .microphone:
-            return "mic.fill"
+        case .permissions:
+            return "lock.shield.fill"
         case .shortcuts:
             return "command"
-        case .screenshots:
-            return "viewfinder"
-        case .pillPosition:
-            return "rectangle.inset.filled.and.person.filled"
-        case .accessibility:
-            return "figure.wave"
-        case .vocabularyPacks:
-            return "text.book.closed"
-        case .saving:
-            return "tray.full.fill"
+        case .preferences:
+            return "slider.horizontal.3"
         case .speechEngine:
             return "mic.fill"
-        }
-    }
-
-    var footerNote: String {
-        switch self {
-        case .microphone:
-            return "Approve microphone access first, then choose the input device you want Mouth Keyboard to use."
-        case .shortcuts:
-            return "Shortcuts save as you set them. The quick test unlocks once your local models are ready."
-        case .screenshots:
-            return "Optional. Dictation works without screen access. Change these later in Settings → Hotkeys."
-        case .pillPosition:
-            return "Choose a position that stays visible without covering the apps you use most."
-        case .accessibility:
-            return "Accessibility is required for the full control flow and underpins auto-paste when you want it. Global keyboard and mouse triggers may also depend on macOS input event access."
-        case .vocabularyPacks:
-            return "Optional — you can change these any time in Word Replacements."
-        case .saving:
-            return "Optional — both stay on this Mac, and you can change them any time in Settings."
-        case .speechEngine:
-            return "Optional — try it now, or finish and explore on your own once the models are ready."
         }
     }
 }
@@ -202,7 +168,8 @@ enum SettingsLayoutMetrics {
     static let sidebarWidth: CGFloat = 172
     static let contentSpacing: CGFloat = 18
     static let cardCornerRadius: CGFloat = 18
-    static let shortcutRecorderWidth: CGFloat = 145
+    static let shortcutRecorderWidth: CGFloat = 130
+    static let shortcutRecorderHeight: CGFloat = 30
 }
 
 enum SetupColorPalette {
@@ -245,19 +212,17 @@ struct SetupWindowView: View {
     @State var isShowingAssistantSystemPromptEditor = false
     @State var isShowingClearAllReplacementsConfirmation = false
     @State var scheduledFlashTask: Task<Void, Never>?
-    @State var onboardingStep: OnboardingStep = .microphone
+    @State var onboardingStep: OnboardingStep = .permissions
     @State var hasInitializedOnboardingStep = false
     @State var isMicPriorityPickerMenuOpen = false
     @State var tryoutStep: Int = 0
     @State var tryoutMaxReachedStep: Int = 0
     @State var tryoutBoxText: String = ""
-    @State var shortcutTestBoxText: String = ""
     @State var didCopyTryoutSample: Bool = false
     @State var tryoutAdvanceTask: Task<Void, Never>?
     @FocusState var isTryoutBoxFocused: Bool
     @State var accessibilityWaitingForGrant = false
-    @State var accessibilityJustGranted = false
-    @State var accessibilityAdvanceTask: Task<Void, Never>?
+    @State var permissionsAdvanceTask: Task<Void, Never>?
     @StateObject var historyVM: HistorySettingsViewModel
     @State var isShowingClearHistoryConfirmation = false
     let updatePillPositionPreview: (RecordingPillPosition?) -> Void
@@ -497,6 +462,13 @@ struct SetupWindowView: View {
         accessibilityPermissionItem?.isAuthorized ?? false
     }
 
+    var arePermissionsGranted: Bool {
+        OnboardingPermissionGate.arePermissionsGranted(
+            microphoneAuthorized: isMicrophoneAuthorized,
+            accessibilityAuthorized: isAccessibilityAuthorized
+        )
+    }
+
     var speechEngineStatus: WhisperModelLoadState.ModelStatus {
         whisperModelLoadState.status(for: preferences.whisperModel)
     }
@@ -540,34 +512,12 @@ struct SetupWindowView: View {
         (onboardingStepSequence.firstIndex(of: onboardingStep) ?? 0) + 1
     }
 
-    func badgeTone(for status: PermissionGrantState) -> OnboardingBadgeTone {
-        switch status {
-        case .authorized:
-            return .success
-        case .notDetermined:
-            return .warning
-        case .denied:
-            return .danger
-        }
-    }
-
     func requestPermission(_ kind: PermissionKind) {
         readinessStore.requestPermission(for: kind)
     }
 
     func openPermissionRecovery(_ kind: PermissionKind) {
         readinessStore.openRecovery(for: kind)
-    }
-
-    func microphoneActionTitle(for status: PermissionGrantState) -> String {
-        switch status {
-        case .authorized:
-            return "Microphone Granted"
-        case .notDetermined:
-            return "Grant Microphone Access"
-        case .denied:
-            return "Open Microphone Settings"
-        }
     }
 
     func shortRamGuidance(for tier: RewriteModelTier) -> String {
@@ -819,8 +769,8 @@ struct SetupWindowView: View {
             updatePillPositionPreview(nil)
             assistantSettingsViewModel.handleSettingsDismissed()
             cancelTryoutAdvance()
-            accessibilityAdvanceTask?.cancel()
-            accessibilityAdvanceTask = nil
+            permissionsAdvanceTask?.cancel()
+            permissionsAdvanceTask = nil
         }
         .onReceive(Timer.publish(every: 3, on: .main, in: .default).autoconnect()) { _ in
             readinessStore.refresh()
@@ -841,20 +791,20 @@ struct SetupWindowView: View {
         }
         .onChange(of: onboardingStep) { _, newStep in
             persistOnboardingProgress()
-            if newStep != .accessibility {
+            if newStep != .permissions {
                 accessibilityWaitingForGrant = false
-                accessibilityJustGranted = false
-                accessibilityAdvanceTask?.cancel()
-                accessibilityAdvanceTask = nil
+                permissionsAdvanceTask?.cancel()
+                permissionsAdvanceTask = nil
             }
         }
-        .onChange(of: isAccessibilityAuthorized) { _, newValue in
-            handleAccessibilityAuthorizationChange(newValue)
+        .onChange(of: arePermissionsGranted) { _, newValue in
+            handlePermissionsGrantedChange(newValue)
         }
         .onReceive(Timer.publish(every: 1, on: .main, in: .default).autoconnect()) { _ in
-            // Poll quickly while waiting on the Accessibility toggle so the step
-            // reacts almost instantly when the user flips the switch.
-            if mode == .onboarding, onboardingStep == .accessibility, !isAccessibilityAuthorized {
+            // Poll quickly while the Permissions step is open (status checks only,
+            // never prompts) so it reacts almost instantly when the user flips
+            // the Accessibility switch in System Settings.
+            if mode == .onboarding, onboardingStep == .permissions, !arePermissionsGranted {
                 readinessStore.refresh()
             }
         }
